@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.env
+output/
+*.log
+.venv/
+venv/
+node_modules/
+dist/
+.playwright-mcp/

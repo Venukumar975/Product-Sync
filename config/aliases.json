@@ -1,0 +1,56 @@
+{
+  "product_aliases": {
+    "palak": ["spinach"],
+    "raw banana": ["kachcha kela", "raw banana for curry"],
+    "lady finger": ["bhindi", "okra"],
+    "green capsicum": ["green bell pepper", "shimla mirch"],
+    "yellow capsicum": ["yellow bell pepper"],
+    "red capsicum": ["red bell pepper"],
+    "bottle gourd": ["lauki", "ghiya"],
+    "ridge gourd": ["jhingi", "turai"],
+    "cauliflower": ["gobi", "gobhi", "phool gobi", "phool gobhi"],
+    "mint leaves": ["mint", "pudina"],
+    "beetroot": ["chukandar"],
+    "rose apple": ["panneer", "jamrul", "water apple"],
+    "bay leaf": ["tej patta", "pulav leaf"]
+  },
+  "unit_aliases": {
+    "gm": ["g", "gm", "gram", "grams", "gms", "grm"],
+    "kg": ["kg", "kgs", "kilogram", "kilograms", "kilo"],
+    "ml": ["ml", "milliliter", "milliliters", "millilitre", "millilitres"],
+    "ltr": ["l", "ltr", "liter", "liters", "litre", "litres"],
+    "piece": ["pc", "pcs", "piece", "pieces", "nos", "no", "एक"],
+    "bundle": ["bundle", "bundles", "bunch", "bunches"],
+    "punnet": ["punnet", "punnets"]
+  },
+  "hindi_pack_terms": {
+    "ढाई सौ": {"quantity": 250, "unit": "gm"},
+    "ढाई सौ ग्राम": {"quantity": 250, "unit": "gm"},
+    "आधा किलो": {"quantity": 500, "unit": "gm"},
+    "एक किलो": {"quantity": 1, "unit": "kg"},
+    "एक": {"quantity": 1, "unit": "piece"},
+    "सौ ग्राम": {"quantity": 100, "unit": "gm"},
+    "आधा लीटर": {"quantity": 500, "unit": "ml"},
+    "एक लीटर": {"quantity": 1, "unit": "ltr"}
+  },
+  "compatible_category_groups": {
+    "fresh_produce": [
+      "vegetables",
+      "leafy vegetables",
+      "salads",
+      "fruits",
+      "veggies & fruits",
+      "fresh baskets"
+    ],
+    "beverages_ready": [
+      "ready to eat",
+      "drinks",
+      "a2 milk",
+      "dairy products"
+    ],
+    "groceries": [
+      "groceries",
+      "dry groceries - tvarit"
+    ]
+  }
+}
