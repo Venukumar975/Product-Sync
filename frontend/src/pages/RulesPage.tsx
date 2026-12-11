@@ -6,6 +6,7 @@ import {
   Plus,
   Sparkles,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -28,6 +29,8 @@ export function RulesPage({ sessionApiCalls }: RulesPageProps) {
   const [newCatInput, setNewCatInput] = useState<Record<string, string>>({});
   const [newAliasCanon, setNewAliasCanon] = useState('');
   const [newAliasSyn, setNewAliasSyn] = useState('');
+  const [confirmClear, setConfirmClear] = useState<'tab' | 'all' | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
     api
@@ -53,6 +56,35 @@ export function RulesPage({ sessionApiCalls }: RulesPageProps) {
     }
   };
 
+  const handleClearConfirmed = async () => {
+    if (!rules || !confirmClear) return;
+    setClearing(true);
+    try {
+      if (confirmClear === 'all') {
+        await handleSaveRules({
+          ...rules,
+          noise_words: [],
+          strip_symbols: [],
+          compatible_category_groups: {},
+          product_aliases: {},
+        });
+        setSavedMsg('Cleared all 3 JSON rule sets in config/aliases.json');
+      } else if (activeTab === 'noise') {
+        await handleSaveRules({ ...rules, noise_words: [], strip_symbols: [] });
+        setSavedMsg('Cleared Noise Words & Strip Symbols in config/aliases.json');
+      } else if (activeTab === 'categories') {
+        await handleSaveRules({ ...rules, compatible_category_groups: {} });
+        setSavedMsg('Cleared Category Groups in config/aliases.json');
+      } else {
+        await handleSaveRules({ ...rules, product_aliases: {} });
+        setSavedMsg('Cleared Product Aliases in config/aliases.json');
+      }
+      setConfirmClear(null);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   if (!rules) {
     return <div className="p-6 text-sm text-slate-600">Loading JSON rules...</div>;
   }
@@ -72,7 +104,67 @@ export function RulesPage({ sessionApiCalls }: RulesPageProps) {
             .
           </p>
         </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setConfirmClear('tab')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+            <span>
+              Clear{' '}
+              {activeTab === 'noise'
+                ? 'Noise & Symbols'
+                : activeTab === 'categories'
+                  ? 'Categories'
+                  : 'Aliases'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmClear('all')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-amber-700" />
+            <span>Clear All JSONs</span>
+          </button>
+        </div>
       </div>
+
+      {confirmClear && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <p className="text-xs font-medium text-amber-950">
+            {confirmClear === 'all'
+              ? 'Are you sure you want to clear all 3 JSON rule sets (Noise Words & Symbols, Category Groups, and Product Aliases)?'
+              : `Are you sure you want to clear ${
+                  activeTab === 'noise'
+                    ? 'Noise Words & Strip Symbols'
+                    : activeTab === 'categories'
+                      ? 'Category Groups'
+                      : 'Product Aliases'
+                }?`}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={() => setConfirmClear(null)}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={handleClearConfirmed}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-700 text-white hover:bg-amber-800 disabled:opacity-50"
+            >
+              {clearing ? 'Clearing...' : 'Confirm Clear'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tab Switcher — 1 JSON section at a time, zero scrolling */}
       <div

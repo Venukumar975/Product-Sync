@@ -741,6 +741,14 @@ def suggest_preflight_rules(session_id: str, req: PreflightSuggestRequest) -> Pr
         raise HTTPException(status_code=400, detail="AI provider is not configured. Add an API key in Settings.")
 
     cfg = load_aliases_config(_ALIASES_PATH)
+    cat_records = _CATALOGUE_CACHE.get(session_id)
+    farm_records = _FARMER_CACHE.get(session_id)
+    if cat_records is not None and farm_records is not None:
+        session.preflight_unmapped_categories = extract_unmapped_categories(farm_records, cat_records, cfg)
+        cand_words, cand_syms = extract_candidate_noise_tokens(farm_records, cat_records, cfg)
+        session.preflight_candidate_words = cand_words
+        session.preflight_candidate_symbols = cand_syms
+
     usage_store = CumulativeUsageStore(_USAGE_PATH)
     noise_res: NoiseRuleSuggestion | None = None
     cat_res: CategoryGroupSuggestionResult | None = None

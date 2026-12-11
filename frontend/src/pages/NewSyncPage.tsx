@@ -6,18 +6,23 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  Minus,
   Play,
   Search,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
 import { FileDropzone } from '../components/common/FileDropzone';
+import { RuleReviewModal } from '../components/common/RuleReviewModal';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { api } from '../services/api';
 import type {
   CatalogueColumnMapping,
   FarmerColumnMapping,
+  MatchResult,
   NavPage,
   PreflightSuggestResponse,
+  RulesConfigResponse,
   SyncSessionState,
 } from '../types/sync';
 
@@ -61,8 +66,8 @@ export function NewSyncPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [preflightLoading, setPreflightLoading] = useState(false);
   const [preflightResult, setPreflightResult] = useState<PreflightSuggestResponse | null>(null);
-  const [selectedNoise, setSelectedNoise] = useState<string[]>([]);
-  const [selectedCatMaps, setSelectedCatMaps] = useState<Record<string, string>>({});
+  const [currentRules, setCurrentRules] = useState<RulesConfigResponse | null>(null);
+  const [reviewModalMode, setReviewModalMode] = useState<'preflight' | 'aliases' | null>(null);
   const [rulesSavedNotice, setRulesSavedNotice] = useState<string | null>(null);
 
   const handlePreflightSuggest = async () => {
@@ -71,14 +76,13 @@ export function NewSyncPage({
     setError(null);
     setRulesSavedNotice(null);
     try {
-      const res = await api.suggestPreflightRules(session.session_id, 'both');
+      const [rulesRes, res] = await Promise.all([
+        api.getRules(),
+        api.suggestPreflightRules(session.session_id, 'both'),
+      ]);
+      setCurrentRules(rulesRes);
       setPreflightResult(res);
-      setSelectedNoise(res.noise_suggestion?.suggested_noise_words ?? []);
-      const catInit: Record<string, string> = {};
-      for (const m of res.category_suggestion?.mappings ?? []) {
-        catInit[m.category] = m.suggested_group;
-      }
-      setSelectedCatMaps(catInit);
+      setReviewModalMode('preflight');
       onSessionChange({ ...session, session_api_calls: res.session_api_calls });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Pre-flight AI suggestion failed.');
@@ -87,13 +91,15 @@ export function NewSyncPage({
     }
   };
 
-  const handleApprovePreflightRules = async () => {
-    setPreflightLoading(true);
+  const handleApprovePreflightRules = async (
+    approvedNoiseWords: string[],
+    approvedCategoryMaps: Record<string, string>,
+  ) => {
     setError(null);
     try {
       const current = await api.getRules();
       const nextGroups = { ...current.compatible_category_groups };
-      for (const [cat, grp] of Object.entries(selectedCatMaps)) {
+      for (const [cat, grp] of Object.entries(approvedCategoryMaps)) {
         if (!grp) continue;
         const existing = nextGroups[grp] ?? [];
         if (!existing.includes(cat.toLowerCase())) {
@@ -101,18 +107,25 @@ export function NewSyncPage({
         }
       }
       await api.updateRules({
-        noise_words: [...current.noise_words, ...selectedNoise],
+        noise_words: [...current.noise_words, ...approvedNoiseWords],
         strip_symbols: current.strip_symbols,
         compatible_category_groups: nextGroups,
         product_aliases: current.product_aliases,
       });
+      setReviewModalMode(null);
       setPreflightResult(null);
       setRulesSavedNotice('Approved rules saved to config/aliases.json for this sync.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save approved rules.');
-    } finally {
-      setPreflightLoading(false);
     }
+  };
+
+  const handleSaveAiAliases = async (pairs: { canonical: string; alias: string }[]) => {
+    for (const p of pairs) {
+      await api.addProductAlias(p.canonical, p.alias);
+    }
+    setReviewModalMode(null);
+    setRulesSavedNotice(`Saved ${pairs.length} AI-discovered alias pair(s) to config/aliases.json.`);
   };
 
   const handleUpload = async () => {
@@ -458,79 +471,23 @@ export function NewSyncPage({
             </div>
 
             {(rulesSavedNotice || preflightResult) && (
-              <div className="p-4 space-y-3">
-
-            {rulesSavedNotice && (
-              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-                {rulesSavedNotice}
-              </div>
-            )}
-
-            {preflightResult && (
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                {preflightResult.noise_suggestion &&
-                  preflightResult.noise_suggestion.suggested_noise_words.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="font-semibold text-slate-800">
-                        Suggested Noise Words (uncheck any real product words):
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {preflightResult.noise_suggestion.suggested_noise_words.map((w) => (
-                          <label key={w} className="inline-flex items-center gap-1.5 bg-white px-2 py-1 rounded border border-slate-200">
-                            <input
-                              type="checkbox"
-                              checked={selectedNoise.includes(w)}
-                              onChange={(e) =>
-                                setSelectedNoise(
-                                  e.target.checked
-                                    ? [...selectedNoise, w]
-                                    : selectedNoise.filter((x) => x !== w),
-                                )
-                              }
-                            />
-                            <span>{w}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                {preflightResult.category_suggestion &&
-                  preflightResult.category_suggestion.mappings.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="font-semibold text-slate-800">Suggested Category Mappings:</p>
-                      <div className="space-y-1">
-                        {preflightResult.category_suggestion.mappings.map((m) => (
-                          <div key={m.category} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded border border-slate-200">
-                            <span>
-                              <strong>{m.category}</strong> → <span className="font-mono text-[#1B4332]">{m.suggested_group}</span>
-                            </span>
-                            <span className="text-slate-500">{m.reason}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                <div className="flex justify-end gap-2">
+              <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs">
+                {rulesSavedNotice ? (
+                  <span className="text-emerald-800 font-medium">{rulesSavedNotice}</span>
+                ) : (
+                  <span className="text-amber-900 font-medium">
+                    AI suggestions ready for review.
+                  </span>
+                )}
+                {preflightResult && (
                   <button
                     type="button"
-                    onClick={() => setPreflightResult(null)}
-                    className="px-3 py-1.5 rounded bg-slate-200 text-slate-700 font-medium"
+                    onClick={() => setReviewModalMode('preflight')}
+                    className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-semibold hover:bg-amber-200"
                   >
-                    Dismiss
+                    Open Review Popup
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleApprovePreflightRules}
-                    disabled={preflightLoading}
-                    className="px-3 py-1.5 rounded bg-[#1B4332] text-white font-medium"
-                  >
-                    Approve &amp; Save to JSON
-                  </button>
-                </div>
-              </div>
-            )}
+                )}
               </div>
             )}
           </div>
@@ -618,6 +575,21 @@ export function NewSyncPage({
               <span className="font-semibold">
                 Session AI Matching Calls: {session.ai_batch_summary.api_calls_used}
               </span>
+              {session.matches.some(
+                (m) => m.match_method === 'ai_assisted' && m.selected_catalogue_product,
+              ) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const rulesRes = await api.getRules();
+                    setCurrentRules(rulesRes);
+                    setReviewModalMode('aliases');
+                  }}
+                  className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-semibold hover:bg-amber-200"
+                >
+                  Review &amp; Save AI Aliases
+                </button>
+              )}
             </div>
           )}
           {/* Pipeline Stages Summary */}
@@ -754,56 +726,194 @@ export function NewSyncPage({
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
                     <tr>
-                      <th className="px-4 py-3">Incoming Product</th>
-                      <th className="px-4 py-3">Pack</th>
-                      <th className="px-4 py-3">Matched Catalogue Product</th>
-                      <th className="px-4 py-3">SKU</th>
-                      <th className="px-4 py-3">Method</th>
-                      <th className="px-4 py-3 text-right">Score</th>
+                      <th className="px-4 py-3">Incoming ↔ Catalogue Product</th>
+                      <th className="px-4 py-3">Name Check</th>
+                      <th className="px-4 py-3">Category Check</th>
+                      <th className="px-4 py-3">Unit &amp; Pack Check</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Decision Reason</th>
+                      <th className="px-4 py-3">Stock / Gate</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredMatches.map((m) => (
-                      <tr key={m.farmer_row.excel_row} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-medium text-slate-900">{m.source_product}</td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {m.farmer_row.pack_size} {m.farmer_row.unit}
-                        </td>
-                        <td className="px-4 py-3 text-slate-800">
-                          {m.selected_catalogue_product?.parent_product_name ?? '—'}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                          {m.product_identifier ?? '—'}
-                        </td>
-                        <td className="px-4 py-3 text-xs capitalize text-slate-600">
-                          {m.match_method.replace('_', ' ')}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-xs">
-                          {(m.confidence_score * 100).toFixed(0)}%
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge
-                            label={
-                              m.review_status === 'auto_matched'
-                                ? 'Auto-Matched'
-                                : m.review_status === 'manual_review'
-                                  ? 'Manual Review'
-                                  : 'Unmatched'
-                            }
-                            tone={
-                              m.review_status === 'auto_matched'
-                                ? 'success'
-                                : m.review_status === 'manual_review'
-                                  ? 'warning'
-                                  : 'error'
-                            }
-                          />
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600 max-w-xs">{m.reason}</td>
-                      </tr>
-                    ))}
+                    {filteredMatches.map((m: MatchResult) => {
+                      const c = m.checks;
+                      const nameStatus = c?.name_status ?? (m.confidence_score >= 0.88 ? 'passed' : m.confidence_score >= 0.65 ? 'review' : 'failed');
+                      const nameDetail = c?.name_method_detail ?? `${m.match_method.replace('_', ' ')} (${(m.confidence_score * 100).toFixed(0)}%)`;
+                      const catStatus = c?.category_status ?? 'not_checked';
+                      const unitStatus = c?.unit_status ?? 'not_checked';
+
+                      return (
+                        <tr key={m.farmer_row.excel_row} className="hover:bg-slate-50 align-top">
+                          <td className="px-4 py-3 min-w-[240px]">
+                            <div className="font-medium text-slate-900">{m.source_product}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {m.farmer_row.pack_size} {m.farmer_row.unit} · {m.farmer_row.product_category || 'No category'}
+                            </div>
+                            <div className="mt-1.5 flex items-center gap-1.5 text-xs">
+                              <span className="text-slate-400">→</span>
+                              {m.selected_catalogue_product ? (
+                                <span className="text-slate-800 font-medium">
+                                  {m.selected_catalogue_product.parent_product_name}
+                                  {m.product_identifier && (
+                                    <span className="ml-1.5 font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                                      {m.product_identifier}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic">No catalogue match</span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 text-xs whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              {nameStatus === 'passed' ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : nameStatus === 'review' ? (
+                                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                              )}
+                              <span
+                                className={
+                                  nameStatus === 'passed'
+                                    ? 'font-medium text-emerald-800'
+                                    : nameStatus === 'review'
+                                      ? 'font-medium text-amber-800'
+                                      : 'font-medium text-red-700'
+                                }
+                              >
+                                {nameDetail}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 pl-5.5 tabular-nums">
+                              Score: {(m.confidence_score * 100).toFixed(0)}%
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 text-xs">
+                            {catStatus === 'exact' || catStatus === 'grouped' ? (
+                              <div>
+                                <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>{catStatus === 'exact' ? 'Exact' : `Group: ${c?.category_group ?? 'matched'}`}</span>
+                                </div>
+                                {m.selected_catalogue_product && (
+                                  <div className="text-[11px] text-slate-500 mt-0.5">
+                                    {m.selected_catalogue_product.category}
+                                  </div>
+                                )}
+                              </div>
+                            ) : catStatus === 'failed' ? (
+                              <div className="flex items-center gap-1.5 text-red-700 font-medium">
+                                <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                                <span>Mismatch</span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-slate-400">
+                                <Minus className="w-3.5 h-3.5 shrink-0" />
+                                <span>{catStatus === 'skipped' ? 'Skipped' : 'Not checked'}</span>
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 text-xs">
+                            {unitStatus === 'exact' || unitStatus === 'converted' ? (
+                              <div>
+                                <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>{unitStatus === 'exact' ? 'Exact' : 'Converted'}</span>
+                                </div>
+                                {c?.unit_detail && (
+                                  <div className="text-[11px] text-slate-500 mt-0.5">{c.unit_detail}</div>
+                                )}
+                              </div>
+                            ) : unitStatus === 'fallback' ? (
+                              <div>
+                                <div className="flex items-center gap-1.5 text-amber-800 font-medium">
+                                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                                  <span>Fallback</span>
+                                </div>
+                                {c?.unit_detail && (
+                                  <div className="text-[11px] text-amber-700 mt-0.5">{c.unit_detail}</div>
+                                )}
+                              </div>
+                            ) : unitStatus === 'failed' ? (
+                              <div>
+                                <div className="flex items-center gap-1.5 text-red-700 font-medium">
+                                  <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                                  <span>Mismatch</span>
+                                </div>
+                                {c?.unit_detail && (
+                                  <div className="text-[11px] text-red-600 mt-0.5 max-w-[180px]">{c.unit_detail}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-slate-400">
+                                <Minus className="w-3.5 h-3.5 shrink-0" />
+                                <span>{unitStatus === 'skipped' ? 'Skipped (Cat. failed)' : 'Not checked'}</span>
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <StatusBadge
+                              label={
+                                m.review_status === 'auto_matched'
+                                  ? 'Auto-Matched'
+                                  : m.review_status === 'manual_review'
+                                    ? 'Manual Review'
+                                    : 'Unmatched'
+                              }
+                              tone={
+                                m.review_status === 'auto_matched'
+                                  ? 'success'
+                                  : m.review_status === 'manual_review'
+                                    ? 'warning'
+                                    : 'error'
+                              }
+                            />
+                          </td>
+
+                          <td className="px-4 py-3 text-xs whitespace-nowrap">
+                            {m.review_status === 'auto_matched' ? (
+                              <div>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  +{m.farmer_row.count_of_pack} packs
+                                </span>
+                                {m.selected_catalogue_product && (
+                                  <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                    Stock: {m.selected_catalogue_product.stock} →{' '}
+                                    {m.selected_catalogue_product.stock + m.farmer_row.count_of_pack}
+                                  </div>
+                                )}
+                              </div>
+                            ) : m.review_status === 'manual_review' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                                {c?.safety_status === 'tie'
+                                  ? `Tie (${m.candidate_alternatives.length} candidates)`
+                                  : c?.safety_status === 'duplicate_sku'
+                                    ? 'Duplicate SKU'
+                                    : unitStatus === 'fallback'
+                                      ? 'Fallback Unit'
+                                      : nameStatus === 'review'
+                                        ? `Name ${(m.confidence_score * 100).toFixed(0)}%`
+                                        : 'Needs Review'}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">
+                                {catStatus === 'failed'
+                                  ? 'Blocked at Category'
+                                  : unitStatus === 'failed'
+                                    ? 'Blocked at Unit'
+                                    : 'No Match'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -811,6 +921,23 @@ export function NewSyncPage({
           </div>
         </div>
       )}
+
+      <RuleReviewModal
+        open={reviewModalMode !== null}
+        mode={reviewModalMode ?? 'preflight'}
+        currentRules={currentRules}
+        preflightData={preflightResult}
+        aiAliasCandidates={(session?.matches ?? [])
+          .filter((m) => m.match_method === 'ai_assisted' && m.selected_catalogue_product)
+          .map((m) => ({
+            canonical: m.selected_catalogue_product!.parent_product_name,
+            alias: m.source_product,
+            reason: m.reason,
+          }))}
+        onSavePreflight={handleApprovePreflightRules}
+        onSaveAliases={handleSaveAiAliases}
+        onClose={() => setReviewModalMode(null)}
+      />
     </div>
   );
 }

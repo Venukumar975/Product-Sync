@@ -468,18 +468,37 @@ class GeminiAIMatcher(AIMatcherProvider):
         if not unmapped_categories:
             return CategoryGroupSuggestionResult(mappings=[], api_calls_used=0)
 
-        prompt = (
-            "You are grouping e-commerce grocery categories.\n"
-            "Map each unmapped category below into one of the EXISTING group keys whenever possible. "
-            "Only propose a new group key (snake_case) if it clearly does not fit any existing group.\n"
-            f"Existing group keys and members: {json.dumps(existing_groups, ensure_ascii=False)}\n"
-            f"Unmapped categories: {json.dumps(unmapped_categories, ensure_ascii=False)}\n"
-            'Return strict JSON: {"mappings": [{"category": str, "suggested_group": str, "confidence": float, "reason": str}]}.'
-        )
-        raw_text, calls = self._call_structured_json(prompt)
-        parsed = CategoryGroupSuggestionResult.model_validate_json(raw_text)
-        parsed.api_calls_used = calls
-        return parsed
+        all_mappings: list[CategoryGroupSuggestionItem] = []
+        total_calls = 0
+        # Accumulate newly generated groups in memory across batches (separate from persisted user groups)
+        newly_generated_groups: dict[str, list[str]] = {}
+        batch_size = max(1, min(self._batch_size, 15))
+
+        for idx in range(0, len(unmapped_categories), batch_size):
+            batch = unmapped_categories[idx : idx + batch_size]
+            prompt = (
+                "You are grouping e-commerce grocery categories.\n"
+                "Rules:\n"
+                "1. NEVER modify, rename, or remove any already-saved group in persisted_saved_groups.\n"
+                "2. Map each unmapped category into one of the persisted_saved_groups or newly_generated_groups_in_session whenever it fits.\n"
+                "3. Only propose a new snake_case group key if it clearly does not fit any existing or newly generated group.\n"
+                f"persisted_saved_groups (immutable user-approved): {json.dumps(existing_groups, ensure_ascii=False)}\n"
+                f"newly_generated_groups_in_session (pending review): {json.dumps(newly_generated_groups, ensure_ascii=False)}\n"
+                f"unmapped_categories_batch: {json.dumps(batch, ensure_ascii=False)}\n"
+                'Return strict JSON: {"mappings": [{"category": str, "suggested_group": str, "confidence": float, "reason": str}]}.'
+            )
+            raw_text, calls = self._call_structured_json(prompt)
+            total_calls += calls
+            parsed = CategoryGroupSuggestionResult.model_validate_json(raw_text)
+            for item in parsed.mappings:
+                all_mappings.append(item)
+                grp = item.suggested_group.strip().lower()
+                if grp and grp not in existing_groups:
+                    newly_generated_groups.setdefault(grp, [])
+                    if item.category.lower() not in newly_generated_groups[grp]:
+                        newly_generated_groups[grp].append(item.category.lower())
+
+        return CategoryGroupSuggestionResult(mappings=all_mappings, api_calls_used=total_calls)
 
 
 def parse_ai_response_safely(raw_json: str) -> list[AISuggestion]:

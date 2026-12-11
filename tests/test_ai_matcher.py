@@ -79,7 +79,8 @@ def test_ai_assisted_valid_high_confidence_match() -> None:
 
 
 def test_ai_suggestion_violating_pack_size_is_rejected() -> None:
-    cat = _cat("SKU_500", "Kachcha Kela", qty=500.0, unit="gm")
+    cat_valid = _cat("SKU_250", "Other Produce", qty=250.0, unit="gm")
+    cat_wrong = _cat("SKU_500", "Kachcha Kela", qty=500.0, unit="gm")
     ai = _StubAIMatcher(
         {
             "Green Cooking Banana": AISuggestion(
@@ -92,7 +93,7 @@ def test_ai_suggestion_violating_pack_size_is_rejected() -> None:
             )
         }
     )
-    matcher = ProductMatcher([cat], ai_matcher=ai)
+    matcher = ProductMatcher([cat_valid, cat_wrong], ai_matcher=ai)
     res = matcher.match_all([_farmer("Green Cooking Banana", pack_size=0.25, unit="kg")])[0]
     assert res.review_status == "manual_review"
     assert "rejected by variant/category validator" in res.reason

@@ -158,3 +158,91 @@ def test_rules_save_load_and_cumulative_usage_store(tmp_path: Path) -> None:
     assert usage.load()["noise_rules"] == 0
     updated = usage.increment("noise_rules", 2)
     assert updated["noise_rules"] == 2
+
+
+def test_o1_reverse_category_and_alias_indexes_and_variant_ai_pool() -> None:
+    from src.ai_matcher import AIMatcherProvider
+    from src.matcher import ProductMatcher
+    from src.models import AISuggestion
+    from src.variant_resolver import build_category_reverse_index
+
+    cfg = {
+        "noise_words": ["natural"],
+        "strip_symbols": ["/", "-"],
+        "compatible_category_groups": {"fresh_produce": ["vegetables", "veggies & fruits"]},
+        "product_aliases": {"beetroot": ["chukandar"]},
+    }
+    rev = build_category_reverse_index(cfg)
+    assert rev["vegetables"] == "fresh_produce"
+    assert rev["veggies & fruits"] == "fresh_produce"
+
+    # Reverse alias lookup works both ways
+    matcher_det = ProductMatcher(
+        [_cat("Beetroot - Natural", category="Veggies & Fruits")],
+        aliases_cfg=cfg,
+    )
+    res_alias = matcher_det.match_all([_farmer("Chukandar", category="Vegetables")])[0]
+    assert res_alias.review_status == "auto_matched"
+    assert res_alias.match_method == "alias"
+
+    # AI pool filters by Category + Variant (NOT spelling), and skips AI when 0 compatible rows exist
+    captured_pools: dict[str, list[dict]] = {}
+
+    class _PoolCheckAI(AIMatcherProvider):
+        def suggest_matches(self, items):
+            for it in items:
+                captured_pools[it.source_product] = it.candidates
+            return {
+                it.source_product: AISuggestion(
+                    source_product=it.source_product,
+                    suggested_match=None,
+                    candidate_id=None,
+                    confidence=0.0,
+                    reason="Checked",
+                    requires_review=False,
+                )
+                for it in items
+            }
+
+    cat_500 = CatalogueProduct(
+        excel_row=2,
+        product_id="1",
+        parent_product_name="Beetroot - Natural",
+        item_code="B500",
+        price=40,
+        mrp_price=45,
+        stock=5,
+        quantity=500,
+        unit="gm",
+        category="Veggies & Fruits",
+    )
+    f_500 = FarmerExtractRow(
+        excel_row=2,
+        product_name="Shalgam",
+        product_category="Vegetables",
+        delivered_quantity=2,
+        unit="kg",
+        pack_size=0.5,
+        count_of_pack=4,
+        sale_price=35,
+        mrp=40,
+    )
+    f_250_no_match = FarmerExtractRow(
+        excel_row=3,
+        product_name="Rose Apple",
+        product_category="Fruits",
+        delivered_quantity=2,
+        unit="kg",
+        pack_size=0.25,
+        count_of_pack=8,
+        sale_price=45,
+        mrp=50,
+    )
+    matcher_ai = ProductMatcher([cat_500], aliases_cfg=cfg, ai_matcher=_PoolCheckAI())
+    out = matcher_ai.match_all([f_500, f_250_no_match])
+    # Shalgam (500gm) saw Beetroot (500gm) despite 0 letter overlap
+    assert "Shalgam" in captured_pools
+    assert captured_pools["Shalgam"][0]["candidate_id"] == "B500"
+    # Rose Apple (250gm) had 0 compatible rows -> skipped AI completely
+    assert "Rose Apple" not in captured_pools
+    assert "skipped AI" in out[1].reason

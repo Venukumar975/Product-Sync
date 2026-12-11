@@ -94,6 +94,16 @@ export interface CandidateAlternative {
   compatibility_note: string;
 }
 
+export interface MatchCheckBreakdown {
+  name_status: 'passed' | 'review' | 'failed';
+  name_method_detail: string;
+  category_status: 'exact' | 'grouped' | 'skipped' | 'failed' | 'not_checked';
+  category_group?: string | null;
+  unit_status: 'exact' | 'converted' | 'fallback' | 'failed' | 'skipped' | 'not_checked';
+  unit_detail: string;
+  safety_status: 'passed' | 'tie' | 'duplicate_sku' | 'not_checked';
+}
+
 export interface MatchResult {
   farmer_row: FarmerExtractRow;
   source_product: string;
@@ -104,6 +114,7 @@ export interface MatchResult {
   candidate_alternatives: CandidateAlternative[];
   review_status: ReviewStatus;
   reason: string;
+  checks?: MatchCheckBreakdown;
 }
 
 export interface ProposedUpdate {

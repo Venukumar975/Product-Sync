@@ -1,74 +1,154 @@
 {
   "noise_words": [
-    "natural",
-    "naturally",
-    "grown",
-    "ripen",
+    "and",
+    "dried",
     "fresh",
+    "from",
+    "homemade",
+    "made",
+    "natural",
     "organic",
-    "approx"
+    "traditional",
+    "traditionally"
   ],
-  "strip_symbols": [
-    "/",
-    "-",
-    "_",
-    ",",
-    ".",
-    ";",
-    ":"
-  ],
+  "strip_symbols": [],
   "product_aliases": {
-    "palak": ["spinach"],
-    "raw banana": ["kachcha kela", "raw banana for curry"],
-    "lady finger": ["bhindi", "okra"],
-    "green capsicum": ["green bell pepper", "shimla mirch"],
-    "yellow capsicum": ["yellow bell pepper"],
-    "red capsicum": ["red bell pepper"],
-    "bottle gourd": ["lauki", "ghiya"],
-    "ridge gourd": ["jhingi", "turai"],
-    "cauliflower": ["gobi", "gobhi", "phool gobi", "phool gobhi"],
-    "mint leaves": ["mint", "pudina"],
-    "beetroot": ["chukandar"],
-    "rose apple": ["panneer", "jamrul", "water apple"],
-    "bay leaf": ["tej patta", "pulav leaf"]
+    "drumstick": [
+      "moringa pods"
+    ],
+    "elephant foot yam": [
+      "suran jimikand"
+    ],
+    "sapota": [
+      "chikoo"
+    ],
+    "raw banana": [
+      "kachcha kela"
+    ],
+    "ragi flour": [
+      "finger millet flour"
+    ],
+    "toor daal unpolished": [
+      "pigeon pea lentils unpolished"
+    ]
   },
   "unit_aliases": {
-    "gm": ["g", "gm", "gram", "grams", "gms", "grm"],
-    "kg": ["kg", "kgs", "kilogram", "kilograms", "kilo"],
-    "ml": ["ml", "milliliter", "milliliters", "millilitre", "millilitres"],
-    "ltr": ["l", "ltr", "liter", "liters", "litre", "litres"],
-    "piece": ["pc", "pcs", "piece", "pieces", "nos", "no", "एक"],
-    "bundle": ["bundle", "bundles", "bunch", "bunches"],
-    "punnet": ["punnet", "punnets"]
+    "gm": [
+      "g",
+      "gm",
+      "gram",
+      "grams",
+      "gms",
+      "grm"
+    ],
+    "kg": [
+      "kg",
+      "kgs",
+      "kilogram",
+      "kilograms",
+      "kilo"
+    ],
+    "ml": [
+      "ml",
+      "milliliter",
+      "milliliters",
+      "millilitre",
+      "millilitres"
+    ],
+    "ltr": [
+      "l",
+      "ltr",
+      "liter",
+      "liters",
+      "litre",
+      "litres"
+    ],
+    "piece": [
+      "pc",
+      "pcs",
+      "piece",
+      "pieces",
+      "nos",
+      "no",
+      "एक"
+    ],
+    "bundle": [
+      "bundle",
+      "bundles",
+      "bunch",
+      "bunches"
+    ],
+    "punnet": [
+      "punnet",
+      "punnets"
+    ]
   },
   "hindi_pack_terms": {
-    "ढाई सौ": {"quantity": 250, "unit": "gm"},
-    "ढाई सौ ग्राम": {"quantity": 250, "unit": "gm"},
-    "आधा किलो": {"quantity": 500, "unit": "gm"},
-    "एक किलो": {"quantity": 1, "unit": "kg"},
-    "एक": {"quantity": 1, "unit": "piece"},
-    "सौ ग्राम": {"quantity": 100, "unit": "gm"},
-    "आधा लीटर": {"quantity": 500, "unit": "ml"},
-    "एक लीटर": {"quantity": 1, "unit": "ltr"}
+    "ढाई सौ": {
+      "quantity": 250,
+      "unit": "gm"
+    },
+    "ढाई सौ ग्राम": {
+      "quantity": 250,
+      "unit": "gm"
+    },
+    "आधा किलो": {
+      "quantity": 500,
+      "unit": "gm"
+    },
+    "एक किलो": {
+      "quantity": 1,
+      "unit": "kg"
+    },
+    "एक": {
+      "quantity": 1,
+      "unit": "piece"
+    },
+    "सौ ग्राम": {
+      "quantity": 100,
+      "unit": "gm"
+    },
+    "आधा लीटर": {
+      "quantity": 500,
+      "unit": "ml"
+    },
+    "एक लीटर": {
+      "quantity": 1,
+      "unit": "ltr"
+    }
   },
   "compatible_category_groups": {
-    "fresh_produce": [
-      "vegetables",
-      "leafy vegetables",
-      "salads",
-      "fruits",
-      "veggies & fruits",
-      "fresh baskets"
-    ],
-    "beverages_ready": [
-      "ready to eat",
-      "drinks",
+    "dairy_products": [
       "a2 milk",
-      "dairy products"
+      "dairy products",
+      "farm dairy"
+    ],
+    "festival_special": [
+      "chhath puja",
+      "festival special",
+      "puja (prayer) samagri"
+    ],
+    "fresh_produce": [
+      "exotic salads",
+      "fresh baskets",
+      "fresh greens",
+      "mangoes",
+      "orchard fruits",
+      "vegetables",
+      "veggies & fruits"
+    ],
+    "miscellaneous": [
+      "for eco-system",
+      "tvarit (त्वरित)-express 44 mins delivery"
     ],
     "groceries": [
       "groceries",
-      "dry groceries - tvarit"
+      "ready to cook",
+      "ready to eat",
+      "staple grains & flours"
+    ],
+    "personal_care": [
+      "personal care"
     ]
   }
 }

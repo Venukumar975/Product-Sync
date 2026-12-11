@@ -84,7 +84,8 @@ def extract_candidate_noise_tokens(
 ) -> tuple[list[str], list[str]]:
     """Pre-filter product names to extract only repeated uncatalogued filler words and symbols."""
     existing_noise = {w.strip().lower() for w in aliases_cfg.get("noise_words", [])}
-    existing_symbols = set(aliases_cfg.get("strip_symbols", []))
+    raw_symbols = aliases_cfg.get("strip_symbols", [])
+    existing_symbols = set(raw_symbols) if raw_symbols else {"/", "-", "_", ",", ".", ";", ":"}
 
     all_names = [f.product_name for f in farmer_rows] + [c.parent_product_name for c in cat_rows]
 

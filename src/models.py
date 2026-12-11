@@ -98,6 +98,18 @@ class AISuggestion(BaseModel):
     requires_review: bool = True
 
 
+class MatchCheckBreakdown(BaseModel):
+    """Structured stage-by-stage check indicators for UI auditability."""
+
+    name_status: Literal["passed", "review", "failed"] = "failed"
+    name_method_detail: str = "none"
+    category_status: Literal["exact", "grouped", "skipped", "failed", "not_checked"] = "not_checked"
+    category_group: str | None = None
+    unit_status: Literal["exact", "converted", "fallback", "failed", "skipped", "not_checked"] = "not_checked"
+    unit_detail: str = ""
+    safety_status: Literal["passed", "tie", "duplicate_sku", "not_checked"] = "not_checked"
+
+
 class MatchResult(BaseModel):
     """Complete reconciliation match decision for a single incoming farmer row."""
 
@@ -110,6 +122,7 @@ class MatchResult(BaseModel):
     candidate_alternatives: list[CandidateAlternative] = Field(default_factory=list)
     review_status: ReviewStatus = "unmatched"
     reason: str = ""
+    checks: MatchCheckBreakdown = Field(default_factory=MatchCheckBreakdown)
 
 
 class ProposedUpdate(BaseModel):
