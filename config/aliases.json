@@ -1,4 +1,22 @@
 {
+  "noise_words": [
+    "natural",
+    "naturally",
+    "grown",
+    "ripen",
+    "fresh",
+    "organic",
+    "approx"
+  ],
+  "strip_symbols": [
+    "/",
+    "-",
+    "_",
+    ",",
+    ".",
+    ";",
+    ":"
+  ],
   "product_aliases": {
     "palak": ["spinach"],
     "raw banana": ["kachcha kela", "raw banana for curry"],

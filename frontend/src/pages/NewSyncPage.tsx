@@ -17,6 +17,7 @@ import type {
   CatalogueColumnMapping,
   FarmerColumnMapping,
   NavPage,
+  PreflightSuggestResponse,
   SyncSessionState,
 } from '../types/sync';
 
@@ -58,6 +59,61 @@ export function NewSyncPage({
   );
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [preflightResult, setPreflightResult] = useState<PreflightSuggestResponse | null>(null);
+  const [selectedNoise, setSelectedNoise] = useState<string[]>([]);
+  const [selectedCatMaps, setSelectedCatMaps] = useState<Record<string, string>>({});
+  const [rulesSavedNotice, setRulesSavedNotice] = useState<string | null>(null);
+
+  const handlePreflightSuggest = async () => {
+    if (!session) return;
+    setPreflightLoading(true);
+    setError(null);
+    setRulesSavedNotice(null);
+    try {
+      const res = await api.suggestPreflightRules(session.session_id, 'both');
+      setPreflightResult(res);
+      setSelectedNoise(res.noise_suggestion?.suggested_noise_words ?? []);
+      const catInit: Record<string, string> = {};
+      for (const m of res.category_suggestion?.mappings ?? []) {
+        catInit[m.category] = m.suggested_group;
+      }
+      setSelectedCatMaps(catInit);
+      onSessionChange({ ...session, session_api_calls: res.session_api_calls });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Pre-flight AI suggestion failed.');
+    } finally {
+      setPreflightLoading(false);
+    }
+  };
+
+  const handleApprovePreflightRules = async () => {
+    setPreflightLoading(true);
+    setError(null);
+    try {
+      const current = await api.getRules();
+      const nextGroups = { ...current.compatible_category_groups };
+      for (const [cat, grp] of Object.entries(selectedCatMaps)) {
+        if (!grp) continue;
+        const existing = nextGroups[grp] ?? [];
+        if (!existing.includes(cat.toLowerCase())) {
+          nextGroups[grp] = [...existing, cat.toLowerCase()];
+        }
+      }
+      await api.updateRules({
+        noise_words: [...current.noise_words, ...selectedNoise],
+        strip_symbols: current.strip_symbols,
+        compatible_category_groups: nextGroups,
+        product_aliases: current.product_aliases,
+      });
+      setPreflightResult(null);
+      setRulesSavedNotice('Approved rules saved to config/aliases.json for this sync.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save approved rules.');
+    } finally {
+      setPreflightLoading(false);
+    }
+  };
 
   const handleUpload = async () => {
     if (!catFile || !farmerFile) return;
@@ -363,6 +419,122 @@ export function NewSyncPage({
             </div>
           )}
 
+          {/* Pre-Flight Rules Check (Before Stage 1) */}
+          <div className="bg-white border border-slate-300 rounded-xl shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 bg-blue-50/70 border-b border-blue-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-blue-950">
+                  Pre-Flight Rules Check (Pre-Filtered Before AI)
+                </h3>
+                <p className="text-xs text-blue-900/80">
+                  Unmapped categories:{' '}
+                  <strong>{session.preflight_unmapped_categories.length}</strong> · Repeated
+                  candidate filler words:{' '}
+                  <strong>{session.preflight_candidate_words.length}</strong>
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-blue-900 border border-blue-300">
+                  Noise AI Calls: {session.session_api_calls?.noise_rules ?? 0}
+                </span>
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-blue-900 border border-blue-300">
+                  Category AI Calls: {session.session_api_calls?.category_groups ?? 0}
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    !aiConfigured ||
+                    preflightLoading ||
+                    (session.preflight_unmapped_categories.length === 0 &&
+                      session.preflight_candidate_words.length === 0)
+                  }
+                  onClick={handlePreflightSuggest}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1B4332] text-white hover:opacity-95 disabled:opacity-40"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{preflightLoading ? 'Analyzing...' : 'AI Suggest New Rules'}</span>
+                </button>
+              </div>
+            </div>
+
+            {(rulesSavedNotice || preflightResult) && (
+              <div className="p-4 space-y-3">
+
+            {rulesSavedNotice && (
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                {rulesSavedNotice}
+              </div>
+            )}
+
+            {preflightResult && (
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                {preflightResult.noise_suggestion &&
+                  preflightResult.noise_suggestion.suggested_noise_words.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-slate-800">
+                        Suggested Noise Words (uncheck any real product words):
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {preflightResult.noise_suggestion.suggested_noise_words.map((w) => (
+                          <label key={w} className="inline-flex items-center gap-1.5 bg-white px-2 py-1 rounded border border-slate-200">
+                            <input
+                              type="checkbox"
+                              checked={selectedNoise.includes(w)}
+                              onChange={(e) =>
+                                setSelectedNoise(
+                                  e.target.checked
+                                    ? [...selectedNoise, w]
+                                    : selectedNoise.filter((x) => x !== w),
+                                )
+                              }
+                            />
+                            <span>{w}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {preflightResult.category_suggestion &&
+                  preflightResult.category_suggestion.mappings.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-slate-800">Suggested Category Mappings:</p>
+                      <div className="space-y-1">
+                        {preflightResult.category_suggestion.mappings.map((m) => (
+                          <div key={m.category} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                            <span>
+                              <strong>{m.category}</strong> → <span className="font-mono text-[#1B4332]">{m.suggested_group}</span>
+                            </span>
+                            <span className="text-slate-500">{m.reason}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreflightResult(null)}
+                    className="px-3 py-1.5 rounded bg-slate-200 text-slate-700 font-medium"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApprovePreflightRules}
+                    disabled={preflightLoading}
+                    className="px-3 py-1.5 rounded bg-[#1B4332] text-white font-medium"
+                  >
+                    Approve &amp; Save to JSON
+                  </button>
+                </div>
+              </div>
+            )}
+              </div>
+            )}
+          </div>
+
           {/* Matching Options + Run CTA */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
@@ -433,6 +605,21 @@ export function NewSyncPage({
       {/* Step 4: Reconciliation Results */}
       {step === 4 && session?.plan && (
         <div className="space-y-5">
+          {session.ai_batch_summary && (
+            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>AI Batch Engine:</strong> {session.ai_batch_summary.batches_succeeded}/
+                {session.ai_batch_summary.batches_total} batch(es) succeeded
+                {session.ai_batch_summary.model_used
+                  ? ` using ${session.ai_batch_summary.model_used}`
+                  : ''}
+                .
+              </span>
+              <span className="font-semibold">
+                Session AI Matching Calls: {session.ai_batch_summary.api_calls_used}
+              </span>
+            </div>
+          )}
           {/* Pipeline Stages Summary */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <button

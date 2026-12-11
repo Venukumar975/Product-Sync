@@ -4,6 +4,7 @@ export type NavPage =
   | 'match-review'
   | 'update-preview'
   | 'reports'
+  | 'rules'
   | 'history'
   | 'settings';
 
@@ -155,6 +156,23 @@ export interface StageState {
   detail: string;
 }
 
+export interface BatchExecutionState {
+  batch_index: number;
+  status: 'pending' | 'success';
+  item_count: number;
+  model_used: string | null;
+  attempts: number;
+}
+
+export interface AIMatchRunSummary {
+  api_calls_used: number;
+  batches_total: number;
+  batches_succeeded: number;
+  batches_pending: number;
+  model_used: string | null;
+  batches: BatchExecutionState[];
+}
+
 export interface SyncSessionState {
   session_id: string;
   created_at: string;
@@ -177,6 +195,39 @@ export interface SyncSessionState {
   execution: UpdateExecutionResult | null;
   report_path: string | null;
   error_message: string | null;
+  preflight_unmapped_categories: string[];
+  preflight_candidate_words: string[];
+  preflight_candidate_symbols: string[];
+  session_api_calls: Record<string, number>;
+  ai_batch_summary: AIMatchRunSummary | null;
+}
+
+export interface RulesConfigResponse {
+  noise_words: string[];
+  strip_symbols: string[];
+  compatible_category_groups: Record<string, string[]>;
+  product_aliases: Record<string, string[]>;
+  cumulative_api_calls: Record<string, number>;
+}
+
+export interface PreflightSuggestResponse {
+  noise_suggestion: {
+    suggested_noise_words: string[];
+    suggested_strip_symbols: string[];
+    reason: string;
+    api_calls_used: number;
+  } | null;
+  category_suggestion: {
+    mappings: {
+      category: string;
+      suggested_group: string;
+      confidence: number;
+      reason: string;
+    }[];
+    api_calls_used: number;
+  } | null;
+  session_api_calls: Record<string, number>;
+  cumulative_api_calls: Record<string, number>;
 }
 
 export interface LedgerRunEntry {
@@ -206,6 +257,8 @@ export interface AppSettingsResponse {
   auto_match_threshold: number;
   review_threshold: number;
   ai_auto_approve_threshold: number;
+  size_tolerance_ratio: number;
+  ambiguity_margin: number;
   stock_unit_convention: 'pack_count' | 'base_unit';
   ai_provider: string;
   ai_model: string;

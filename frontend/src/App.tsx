@@ -5,6 +5,7 @@ import { MatchReviewPage } from './pages/MatchReviewPage';
 import { NewSyncPage } from './pages/NewSyncPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { RulesPage } from './pages/RulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UpdatePreviewPage } from './pages/UpdatePreviewPage';
 import { api } from './services/api';
@@ -89,9 +90,15 @@ export function App() {
         <ReportsPage session={session} onNavigate={setActivePage} />
       )}
 
+      {activePage === 'rules' && (
+        <RulesPage sessionApiCalls={session?.session_api_calls ?? null} />
+      )}
+
       {activePage === 'history' && <HistoryPage />}
 
-      {activePage === 'settings' && <SettingsPage onAiStatusChange={refreshOverview} />}
+      {activePage === 'settings' && (
+        <SettingsPage onAiStatusChange={refreshOverview} />
+      )}
     </AppShell>
   );
 }

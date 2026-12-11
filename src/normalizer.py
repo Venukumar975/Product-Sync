@@ -49,6 +49,7 @@ _EMBEDDED_UNIT_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*$")
 _WEIGHT_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)\s*(gm|g|grams?|kg|kgs?)\b", re.I)
 _SINGLE_WEIGHT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(gm|g|grams?|kg|kgs?|ml|ltr|l)\b", re.I)
 _NOISE_WORDS = frozenset({"natural", "naturally", "grown", "ripen", "fresh", "organic", "approx"})
+_DEFAULT_STRIP_SYMBOLS = ["/", "-", "_", ",", ".", ";", ":"]
 _PACK_SUFFIX_RE = re.compile(r",?\s*\b\d+(?:\.\d+)?\s*(?:pc|pcs|piece|pieces|gm|g|kg|ml|ltr|l)\b", re.I)
 
 
@@ -64,16 +65,25 @@ class NormalizedPack:
 
 
 def load_aliases_config(path: Path | None = None) -> dict[str, Any]:
-    """Load alias and category-group configuration from JSON."""
+    """Load alias, normalization, and category-group configuration from JSON."""
     if path is None or not path.exists():
         return {
+            "noise_words": sorted(_NOISE_WORDS),
+            "strip_symbols": list(_DEFAULT_STRIP_SYMBOLS),
             "product_aliases": {},
             "unit_aliases": {},
             "hindi_pack_terms": {},
             "compatible_category_groups": {},
         }
     with path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+    data.setdefault("noise_words", sorted(_NOISE_WORDS))
+    data.setdefault("strip_symbols", list(_DEFAULT_STRIP_SYMBOLS))
+    data.setdefault("product_aliases", {})
+    data.setdefault("unit_aliases", {})
+    data.setdefault("hindi_pack_terms", {})
+    data.setdefault("compatible_category_groups", {})
+    return data
 
 
 def normalize_unit(raw_unit: str, unit_aliases: dict[str, list[str]] | None = None) -> str:
@@ -149,34 +159,51 @@ def parse_pack(
     )
 
 
-def normalize_product_name(name: str, *, strip_pack_suffix: bool = True) -> str:
+def normalize_product_name(
+    name: str,
+    *,
+    strip_pack_suffix: bool = True,
+    noise_words: set[str] | frozenset[str] | list[str] | None = None,
+    strip_symbols: list[str] | None = None,
+) -> str:
     """Normalize product name for deterministic comparison without losing core identity."""
     text = name.lower().strip()
     if strip_pack_suffix:
         text = _PACK_SUFFIX_RE.sub(" ", text)
-    # Remove parentheticals like (देसी गाय दूध) or (For Curry) only after preserving words if needed;
-    # here we strip non-ASCII script inside parentheses while keeping ASCII words outside.
     text = re.sub(r"\([^)]*\)", " ", text)
-    text = re.sub(r"[/\-_,.;:]+", " ", text)
-    tokens = [t for t in text.split() if t and t not in _NOISE_WORDS]
+    symbols = strip_symbols if strip_symbols is not None else _DEFAULT_STRIP_SYMBOLS
+    if symbols:
+        escaped = "".join(re.escape(s) for s in symbols)
+        text = re.sub(f"[{escaped}]+", " ", text)
+    else:
+        text = re.sub(r"[/\-_,.;:]+", " ", text)
+    active_noise = frozenset(w.lower() for w in noise_words) if noise_words is not None else _NOISE_WORDS
+    tokens = [t for t in text.split() if t and t not in active_noise]
     return " ".join(tokens)
 
 
 def extract_catalogue_name_candidates(
     parent_name: str,
     product_aliases: dict[str, list[str]] | None = None,
+    *,
+    noise_words: set[str] | frozenset[str] | list[str] | None = None,
+    strip_symbols: list[str] | None = None,
 ) -> list[str]:
     """Generate normalized name variants from bilingual/slash-separated catalogue names and aliases."""
     variants: list[str] = []
 
-    full_norm = normalize_product_name(parent_name)
+    full_norm = normalize_product_name(
+        parent_name, noise_words=noise_words, strip_symbols=strip_symbols
+    )
     if full_norm:
         variants.append(full_norm)
 
     # Split on '/' for bilingual names like "Palak / Spinach - Natural"
     cleaned_parent = re.sub(r"\([^)]*\)", " ", parent_name.lower())
     for part in cleaned_parent.split("/"):
-        part_norm = normalize_product_name(part)
+        part_norm = normalize_product_name(
+            part, noise_words=noise_words, strip_symbols=strip_symbols
+        )
         if part_norm and part_norm not in variants:
             variants.append(part_norm)
 

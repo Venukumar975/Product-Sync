@@ -23,7 +23,7 @@ export function AppShell({
   const reviewCount = session?.plan?.manual_review_records.length ?? 0;
 
   return (
-    <div className="min-h-screen flex bg-[#F8F9FA] text-slate-900">
+    <div className="min-h-screen flex bg-[#EEF2F6] text-slate-900">
       <Sidebar
         activePage={activePage}
         onNavigate={onNavigate}
@@ -34,7 +34,7 @@ export function AppShell({
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
+        <header className="h-16 bg-white border-b border-slate-300 px-6 flex items-center justify-between gap-4 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             {session ? (
               <div className="flex items-center gap-2 text-xs text-slate-600 truncate">

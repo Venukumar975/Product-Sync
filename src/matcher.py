@@ -27,8 +27,6 @@ from src.variant_resolver import VariantCompatibility, check_category_compatibil
 
 logger = logging.getLogger(__name__)
 
-_AMBIGUITY_MARGIN = 0.03
-
 
 def _score_name_pair(
     farmer_raw: str,
@@ -107,16 +105,29 @@ class ProductMatcher:
         self._item_code_counts = Counter(c.item_code for c in catalogue)
         self._by_item_code: dict[str, CatalogueProduct] = {c.item_code: c for c in catalogue}
         self._product_aliases: dict[str, list[str]] = self.aliases_cfg.get("product_aliases", {})
+        self._noise_words: list[str] | None = self.aliases_cfg.get("noise_words")
+        self._strip_symbols: list[str] | None = self.aliases_cfg.get("strip_symbols")
         self._cat_variants: dict[int, list[str]] = {
-            idx: extract_catalogue_name_candidates(c.parent_product_name)
+            idx: extract_catalogue_name_candidates(
+                c.parent_product_name,
+                noise_words=self._noise_words,
+                strip_symbols=self._strip_symbols,
+            )
             for idx, c in enumerate(catalogue)
         }
 
     def _expand_farmer_aliases(self, farmer_norm: str) -> list[str]:
         aliases: list[str] = []
         for base, syns in self._product_aliases.items():
-            base_norm = normalize_product_name(base)
-            syn_norms = [normalize_product_name(s) for s in syns]
+            base_norm = normalize_product_name(
+                base, noise_words=self._noise_words, strip_symbols=self._strip_symbols
+            )
+            syn_norms = [
+                normalize_product_name(
+                    s, noise_words=self._noise_words, strip_symbols=self._strip_symbols
+                )
+                for s in syns
+            ]
             group = [base_norm, *syn_norms]
             if farmer_norm in group:
                 for g in group:
@@ -144,7 +155,11 @@ class ProductMatcher:
     def _match_deterministic(
         self, f_row: FarmerExtractRow
     ) -> tuple[MatchResult | None, list[CandidateAlternative]]:
-        f_norm = normalize_product_name(f_row.product_name)
+        f_norm = normalize_product_name(
+            f_row.product_name,
+            noise_words=self._noise_words,
+            strip_symbols=self._strip_symbols,
+        )
         f_aliases = self._expand_farmer_aliases(f_norm)
 
         compatible_hits: list[tuple[float, MatchMethod, CatalogueProduct, VariantCompatibility]] = []
@@ -181,9 +196,10 @@ class ProductMatcher:
         top_score, top_method, top_cat, top_compat = compatible_hits[0]
 
         # Check for multiple plausible candidates within ambiguity margin
+        ambiguity_margin = self.settings.matching.ambiguity_margin
         near_ties = [
             h for h in compatible_hits
-            if (top_score - h[0]) <= _AMBIGUITY_MARGIN
+            if (top_score - h[0]) <= ambiguity_margin
         ]
         alternatives = [_to_candidate_alt(h[2], h[0], h[3].reason) for h in compatible_hits[:5]]
 
@@ -220,7 +236,7 @@ class ProductMatcher:
                     review_status="manual_review",
                     reason=(
                         f"Multiple plausible catalogue candidates ({len(near_ties)}) "
-                        f"within {_AMBIGUITY_MARGIN:.2f} score margin; manual review required."
+                        f"within {ambiguity_margin:.2f} score margin; manual review required."
                     ),
                 ),
                 incompatible_hits[:5],
@@ -278,7 +294,11 @@ class ProductMatcher:
 
     def _build_ai_candidate_pool(self, f_row: FarmerExtractRow, limit: int = 15) -> list[dict[str, Any]]:
         """Select compact category-compatible catalogue candidates for AI semantic matching."""
-        f_norm = normalize_product_name(f_row.product_name)
+        f_norm = normalize_product_name(
+            f_row.product_name,
+            noise_words=self._noise_words,
+            strip_symbols=self._strip_symbols,
+        )
         scored: list[tuple[float, CatalogueProduct]] = []
         for c_idx, c_row in enumerate(self.catalogue):
             cat_ok, _ = check_category_compatibility(

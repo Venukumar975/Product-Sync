@@ -163,15 +163,31 @@ export function MatchReviewPage({
 
                   <div className="flex flex-wrap lg:flex-col gap-2 shrink-0">
                     {item.selected_catalogue_product && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleAction(rowNum, 'approve')}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Approve Match</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleAction(rowNum, 'approve')}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Approve Match</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            await api.addProductAlias(
+                              item.selected_catalogue_product!.parent_product_name,
+                              item.source_product,
+                            );
+                            await handleAction(rowNum, 'approve');
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-medium text-[#1B4332] bg-[#E9F5EE] hover:bg-[#D8F3DC] disabled:opacity-50"
+                        >
+                          <span>Approve &amp; Save Alias</span>
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"

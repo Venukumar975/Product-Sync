@@ -4,6 +4,8 @@ import type {
   FarmerColumnMapping,
   LedgerRunEntry,
   OverviewResponse,
+  PreflightSuggestResponse,
+  RulesConfigResponse,
   SyncSessionState,
 } from '../types/sync';
 
@@ -42,6 +44,8 @@ export const api = {
     auto_match_threshold: number;
     review_threshold: number;
     ai_auto_approve_threshold: number;
+    size_tolerance_ratio: number;
+    ambiguity_margin: number;
     stock_unit_convention: 'pack_count' | 'base_unit';
   }) =>
     request<AppSettingsResponse>('/api/settings', {
@@ -65,6 +69,37 @@ export const api = {
   refreshModels: () =>
     request<AppSettingsResponse>('/api/settings/models/refresh', {
       method: 'POST',
+    }),
+
+  getRules: () => request<RulesConfigResponse>('/api/rules'),
+
+  updateRules: (payload: {
+    noise_words: string[];
+    strip_symbols: string[];
+    compatible_category_groups: Record<string, string[]>;
+    product_aliases: Record<string, string[]>;
+  }) =>
+    request<RulesConfigResponse>('/api/rules', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  addProductAlias: (canonicalName: string, aliasName: string) =>
+    request<RulesConfigResponse>('/api/rules/aliases/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canonical_name: canonicalName, alias_name: aliasName }),
+    }),
+
+  suggestPreflightRules: (
+    sessionId: string,
+    target: 'noise_rules' | 'category_groups' | 'both' = 'both',
+  ) =>
+    request<PreflightSuggestResponse>(`/api/sessions/${sessionId}/preflight/suggest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target }),
     }),
 
   uploadWorkbooks: (catalogueFile: File, farmerFile: File) => {

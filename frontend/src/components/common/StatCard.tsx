@@ -24,7 +24,7 @@ export function StatCard({
   tone = 'default',
 }: StatCardProps) {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs hover:border-slate-300 transition-colors">
+    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-xs hover:border-slate-400 transition-colors">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{title}</p>

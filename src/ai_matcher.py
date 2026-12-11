@@ -7,10 +7,10 @@ import logging
 import os
 import time
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from src.model_manager import DEFAULT_CACHE_PATH, flush_dead_model, init_model_engine
 from src.models import AISuggestion
@@ -18,6 +18,48 @@ from src.models import AISuggestion
 logger = logging.getLogger(__name__)
 
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+class BatchExecutionState(BaseModel):
+    """Tracks indexed batch state ('pending' or 'success') across failover attempts."""
+
+    batch_index: int
+    status: Literal["pending", "success"] = "pending"
+    item_count: int = 0
+    model_used: str | None = None
+    attempts: int = 0
+
+
+class AIMatchRunSummary(BaseModel):
+    """Execution telemetry for a batched AI invocation."""
+
+    api_calls_used: int = 0
+    batches_total: int = 0
+    batches_succeeded: int = 0
+    batches_pending: int = 0
+    model_used: str | None = None
+    batches: list[BatchExecutionState] = Field(default_factory=list)
+
+
+class NoiseRuleSuggestion(BaseModel):
+    """Structured AI suggestion for new noise words and strip symbols."""
+
+    suggested_noise_words: list[str] = Field(default_factory=list)
+    suggested_strip_symbols: list[str] = Field(default_factory=list)
+    reason: str = ""
+    api_calls_used: int = 0
+
+
+class CategoryGroupSuggestionItem(BaseModel):
+    category: str
+    suggested_group: str
+    confidence: float = Field(ge=0.0, le=1.0, default=0.8)
+    reason: str = ""
+
+
+class CategoryGroupSuggestionResult(BaseModel):
+    mappings: list[CategoryGroupSuggestionItem] = Field(default_factory=list)
+    api_calls_used: int = 0
 
 
 class AIMatchRequestItem(BaseModel):
@@ -36,6 +78,8 @@ class _BatchSuggestionEnvelope(BaseModel):
 class AIMatcherProvider(ABC):
     """Abstract base class for interchangeable AI semantic matching providers."""
 
+    last_run_summary: AIMatchRunSummary = AIMatchRunSummary()
+
     @property
     def is_enabled(self) -> bool:
         return True
@@ -43,6 +87,23 @@ class AIMatcherProvider(ABC):
     @abstractmethod
     def suggest_matches(self, items: list[AIMatchRequestItem]) -> dict[str, AISuggestion]:
         """Return a mapping of source_product -> validated AISuggestion."""
+
+    def suggest_noise_rules(
+        self,
+        candidate_words: list[str],
+        candidate_symbols: list[str],
+        existing_noise_words: list[str],
+    ) -> NoiseRuleSuggestion:
+        """Suggest new filler/noise words and symbols from pre-filtered candidates."""
+        return NoiseRuleSuggestion()
+
+    def suggest_category_groups(
+        self,
+        unmapped_categories: list[str],
+        existing_groups: dict[str, list[str]],
+    ) -> CategoryGroupSuggestionResult:
+        """Suggest group mappings for unmapped categories into existing fixed group keys."""
+        return CategoryGroupSuggestionResult()
 
 
 class DisabledAIMatcher(AIMatcherProvider):
@@ -222,18 +283,30 @@ class GeminiAIMatcher(AIMatcherProvider):
 
     def suggest_matches(self, items: list[AIMatchRequestItem]) -> dict[str, AISuggestion]:
         if not items:
+            self.last_run_summary = AIMatchRunSummary()
             return {}
 
         results: dict[str, AISuggestion] = {}
         own_client = self._client is None
         client = self._client or httpx.Client(timeout=self._timeout)
+        api_calls = 0
+        batches_meta: list[BatchExecutionState] = []
         try:
             model_queue = self._resolve_model_queue(client)
             if not model_queue:
                 raise RuntimeError("No active Gemini models available.")
 
-            for idx in range(0, len(items), self._batch_size):
-                batch = items[idx : idx + self._batch_size]
+            chunk_list = [
+                items[idx : idx + self._batch_size]
+                for idx in range(0, len(items), self._batch_size)
+            ]
+            batches_meta = [
+                BatchExecutionState(batch_index=b_idx, status="pending", item_count=len(chunk))
+                for b_idx, chunk in enumerate(chunk_list)
+            ]
+
+            model_ptr = 0
+            for b_idx, batch in enumerate(chunk_list):
                 body = {
                     "contents": [{"parts": [{"text": _build_prompt(batch)}]}],
                     "generationConfig": {
@@ -246,8 +319,11 @@ class GeminiAIMatcher(AIMatcherProvider):
                     "Content-Type": "application/json",
                 }
 
-                last_exc: Exception | None = None
-                for model_name in model_queue:
+                # Try starting from the current healthy model pointer
+                while model_ptr < len(model_queue):
+                    model_name = model_queue[model_ptr]
+                    batches_meta[b_idx].attempts += 1
+                    api_calls += 1
                     url = (
                         f"https://generativelanguage.googleapis.com/v1beta/models/"
                         f"{model_name}:generateContent"
@@ -265,34 +341,145 @@ class GeminiAIMatcher(AIMatcherProvider):
                         envelope = _BatchSuggestionEnvelope.model_validate_json(raw_text)
                         for suggestion in envelope.suggestions:
                             results[suggestion.source_product] = suggestion
-                        last_exc = None
+                        batches_meta[b_idx].status = "success"
+                        batches_meta[b_idx].model_used = model_name
                         break
                     except httpx.HTTPStatusError as exc:
-                        last_exc = exc
                         status = exc.response.status_code
                         if status in (404, 410):
                             flush_dead_model(self._api_key, model_name, self._cache_path)
                         logger.warning(
-                            "Gemini model '%s' failed with HTTP %s; trying next model in queue.",
+                            "Batch %d: Gemini model '%s' failed with HTTP %s; advancing failover pointer.",
+                            b_idx,
                             model_name,
                             status,
                         )
-                        continue
+                        model_ptr += 1
                     except Exception as exc:
-                        last_exc = exc
                         logger.warning(
-                            "Gemini model '%s' failed (%s); trying next model in queue.",
+                            "Batch %d: Gemini model '%s' failed (%s); advancing failover pointer.",
+                            b_idx,
                             model_name,
                             type(exc).__name__,
                         )
-                        continue
+                        model_ptr += 1
 
-                if last_exc is not None:
-                    raise last_exc
+                if batches_meta[b_idx].status == "pending":
+                    # Reset pointer once for any subsequent pending batch if needed, or keep exhausted
+                    logger.error("Batch %d remained pending after exhausting failover queue.", b_idx)
+
+            succeeded = sum(1 for b in batches_meta if b.status == "success")
+            self.last_run_summary = AIMatchRunSummary(
+                api_calls_used=api_calls,
+                batches_total=len(batches_meta),
+                batches_succeeded=succeeded,
+                batches_pending=len(batches_meta) - succeeded,
+                model_used=next((b.model_used for b in batches_meta if b.model_used), None),
+                batches=batches_meta,
+            )
+            if succeeded == 0 and len(batches_meta) > 0:
+                raise RuntimeError("All AI batches remained pending after exhausting model queue.")
         finally:
             if own_client:
                 client.close()
         return results
+
+    def _call_structured_json(self, prompt_text: str) -> tuple[str, int]:
+        own_client = self._client is None
+        client = self._client or httpx.Client(timeout=self._timeout)
+        api_calls = 0
+        try:
+            model_queue = self._resolve_model_queue(client)
+            if not model_queue:
+                raise RuntimeError("No active Gemini models available.")
+            body = {
+                "contents": [{"parts": [{"text": prompt_text}]}],
+                "generationConfig": {
+                    "temperature": 0.0,
+                    "responseMimeType": "application/json",
+                },
+            }
+            headers = {
+                "x-goog-api-key": self._api_key,
+                "Content-Type": "application/json",
+            }
+            last_exc: Exception | None = None
+            for model_name in model_queue:
+                api_calls += 1
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{model_name}:generateContent"
+                )
+                try:
+                    resp = _post_with_retries(
+                        client,
+                        url,
+                        headers=headers,
+                        json_body=body,
+                        max_retries=self._max_retries,
+                        base_backoff=self._base_backoff,
+                    )
+                    raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    return raw_text, api_calls
+                except httpx.HTTPStatusError as exc:
+                    last_exc = exc
+                    if exc.response.status_code in (404, 410):
+                        flush_dead_model(self._api_key, model_name, self._cache_path)
+                    continue
+                except Exception as exc:
+                    last_exc = exc
+                    continue
+            assert last_exc is not None
+            raise last_exc
+        finally:
+            if own_client:
+                client.close()
+
+    def suggest_noise_rules(
+        self,
+        candidate_words: list[str],
+        candidate_symbols: list[str],
+        existing_noise_words: list[str],
+    ) -> NoiseRuleSuggestion:
+        if not candidate_words and not candidate_symbols:
+            return NoiseRuleSuggestion(reason="No new candidate filler words or symbols found.", api_calls_used=0)
+
+        prompt = (
+            "You are cleaning e-commerce grocery product names.\n"
+            "From the pre-filtered candidate words and symbols below, select ONLY generic marketing/filler "
+            "words (e.g. 'desi', 'premium', 'offer', 'farm', 'grade') or separator symbols that can be "
+            "safely stripped without removing actual product identity words.\n"
+            "Do NOT include real product names (e.g. 'mango', 'apple', 'tomato', 'atta', 'rice').\n"
+            f"Already known noise words: {json.dumps(existing_noise_words)}\n"
+            f"Candidate repeated words: {json.dumps(candidate_words)}\n"
+            f"Candidate symbols: {json.dumps(candidate_symbols)}\n"
+            'Return strict JSON: {"suggested_noise_words": [str], "suggested_strip_symbols": [str], "reason": str}.'
+        )
+        raw_text, calls = self._call_structured_json(prompt)
+        parsed = NoiseRuleSuggestion.model_validate_json(raw_text)
+        parsed.api_calls_used = calls
+        return parsed
+
+    def suggest_category_groups(
+        self,
+        unmapped_categories: list[str],
+        existing_groups: dict[str, list[str]],
+    ) -> CategoryGroupSuggestionResult:
+        if not unmapped_categories:
+            return CategoryGroupSuggestionResult(mappings=[], api_calls_used=0)
+
+        prompt = (
+            "You are grouping e-commerce grocery categories.\n"
+            "Map each unmapped category below into one of the EXISTING group keys whenever possible. "
+            "Only propose a new group key (snake_case) if it clearly does not fit any existing group.\n"
+            f"Existing group keys and members: {json.dumps(existing_groups, ensure_ascii=False)}\n"
+            f"Unmapped categories: {json.dumps(unmapped_categories, ensure_ascii=False)}\n"
+            'Return strict JSON: {"mappings": [{"category": str, "suggested_group": str, "confidence": float, "reason": str}]}.'
+        )
+        raw_text, calls = self._call_structured_json(prompt)
+        parsed = CategoryGroupSuggestionResult.model_validate_json(raw_text)
+        parsed.api_calls_used = calls
+        return parsed
 
 
 def parse_ai_response_safely(raw_json: str) -> list[AISuggestion]:

@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -31,6 +32,7 @@ const NAV_ITEMS: {
   { id: 'match-review', label: 'Match Review', icon: CheckSquare, requiresSession: true },
   { id: 'update-preview', label: 'Update Preview', icon: GitCompare, requiresSession: true },
   { id: 'reports', label: 'Reports', icon: FileSpreadsheet, requiresSession: true },
+  { id: 'rules', label: 'Rules & JSONs', icon: BookOpen },
   { id: 'history', label: 'Sync History', icon: History },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -45,12 +47,12 @@ export function Sidebar({
 }: SidebarProps) {
   return (
     <aside
-      className={`bg-white border-r border-slate-200 flex flex-col shrink-0 transition-all duration-200 ${
+      className={`bg-white border-r border-slate-300 flex flex-col shrink-0 transition-all duration-200 ${
         collapsed ? 'w-16' : 'w-60'
       }`}
       aria-label="Primary Navigation"
     >
-      <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="h-16 px-4 border-b border-slate-300 flex items-center justify-between">
         {!collapsed && (
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#1B4332] text-white flex items-center justify-center font-semibold text-sm">

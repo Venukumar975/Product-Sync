@@ -23,15 +23,28 @@ from config.settings import (
     FarmerColumnMapping,
     MatchingSettings,
 )
-from src.ai_matcher import DisabledAIMatcher, create_ai_matcher_from_env
+from src.ai_matcher import (
+    AIMatchRunSummary,
+    CategoryGroupSuggestionResult,
+    DisabledAIMatcher,
+    NoiseRuleSuggestion,
+    create_ai_matcher_from_env,
+)
 from src.catalogue_updater import SyncLedger, apply_catalogue_updates
+from src.config_manager import (
+    CumulativeUsageStore,
+    DEFAULT_ALIASES_PATH,
+    DEFAULT_USAGE_PATH,
+    extract_candidate_noise_tokens,
+    extract_unmapped_categories,
+    save_rules_config,
+)
 from src.excel_reader import load_catalogue_workbook, load_farmer_workbook
 from src.exceptions import ProductSyncError
 from src.matcher import ProductMatcher
 from src.model_manager import (
     CACHE_TTL_SECONDS,
     clear_model_cache,
-    get_active_model,
     get_cached_models_entry,
     init_model_engine,
     test_gemini_api_key,
@@ -44,6 +57,7 @@ from src.models import (
     ReconciliationPlan,
     UpdateExecutionResult,
 )
+from src.normalizer import load_aliases_config, normalize_product_name
 from src.report_generator import generate_reconciliation_report
 from src.validator import build_reconciliation_plan
 
@@ -95,6 +109,41 @@ class SyncSessionState(BaseModel):
     execution: UpdateExecutionResult | None = None
     report_path: str | None = None
     error_message: str | None = None
+    preflight_unmapped_categories: list[str] = Field(default_factory=list)
+    preflight_candidate_words: list[str] = Field(default_factory=list)
+    preflight_candidate_symbols: list[str] = Field(default_factory=list)
+    session_api_calls: dict[str, int] = Field(
+        default_factory=lambda: {
+            "noise_rules": 0,
+            "category_groups": 0,
+            "product_aliases": 0,
+            "product_matching": 0,
+        }
+    )
+    ai_batch_summary: AIMatchRunSummary | None = None
+
+
+class RulesConfigPayload(BaseModel):
+    noise_words: list[str] = Field(default_factory=list)
+    strip_symbols: list[str] = Field(default_factory=list)
+    compatible_category_groups: dict[str, list[str]] = Field(default_factory=dict)
+    product_aliases: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class AddAliasPayload(BaseModel):
+    canonical_name: str
+    alias_name: str
+
+
+class PreflightSuggestRequest(BaseModel):
+    target: Literal["noise_rules", "category_groups", "both"] = "both"
+
+
+class PreflightSuggestResponse(BaseModel):
+    noise_suggestion: NoiseRuleSuggestion | None = None
+    category_suggestion: CategoryGroupSuggestionResult | None = None
+    session_api_calls: dict[str, int]
+    cumulative_api_calls: dict[str, int]
 
 
 class RunMatchingRequest(BaseModel):
@@ -121,6 +170,8 @@ class SettingsUpdateRequest(BaseModel):
     auto_match_threshold: float = Field(ge=0.0, le=1.0)
     review_threshold: float = Field(ge=0.0, le=1.0)
     ai_auto_approve_threshold: float = Field(ge=0.0, le=1.0)
+    size_tolerance_ratio: float = Field(default=0.10, ge=0.0, le=0.5)
+    ambiguity_margin: float = Field(default=0.03, ge=0.0, le=0.25)
     stock_unit_convention: Literal["pack_count", "base_unit"]
 
 
@@ -130,6 +181,8 @@ class ApiKeyRequest(BaseModel):
 
 _ENV_PATH = Path(".env")
 _MODEL_CACHE_PATH = OUTPUT_ROOT / ".model_cache.json"
+_ALIASES_PATH = DEFAULT_ALIASES_PATH
+_USAGE_PATH = DEFAULT_USAGE_PATH
 
 
 def _mask_key(key: str) -> str:
@@ -255,6 +308,8 @@ def get_settings() -> dict[str, Any]:
         "auto_match_threshold": _RUNTIME_SETTINGS.matching.auto_match_threshold,
         "review_threshold": _RUNTIME_SETTINGS.matching.review_threshold,
         "ai_auto_approve_threshold": _RUNTIME_SETTINGS.matching.ai_auto_approve_threshold,
+        "size_tolerance_ratio": _RUNTIME_SETTINGS.matching.size_tolerance_ratio,
+        "ambiguity_margin": _RUNTIME_SETTINGS.matching.ambiguity_margin,
         "stock_unit_convention": _RUNTIME_SETTINGS.stock_unit_convention,
         "ai_provider": os.getenv("AI_PROVIDER", "gemini"),
         "ai_model": active_model or os.getenv("AI_MODEL", "auto"),
@@ -303,11 +358,17 @@ def refresh_models() -> dict[str, Any]:
 
 @app.put("/api/settings")
 def update_settings(payload: SettingsUpdateRequest) -> dict[str, Any]:
+    if payload.review_threshold > payload.auto_match_threshold:
+        raise HTTPException(
+            status_code=400,
+            detail="Manual review threshold cannot exceed auto-match threshold.",
+        )
     _RUNTIME_SETTINGS.matching = MatchingSettings(
         auto_match_threshold=payload.auto_match_threshold,
         review_threshold=payload.review_threshold,
         ai_auto_approve_threshold=payload.ai_auto_approve_threshold,
-        size_tolerance_ratio=_RUNTIME_SETTINGS.matching.size_tolerance_ratio,
+        size_tolerance_ratio=payload.size_tolerance_ratio,
+        ambiguity_margin=payload.ambiguity_margin,
     )
     _RUNTIME_SETTINGS.stock_unit_convention = payload.stock_unit_convention
     return get_settings()
@@ -344,6 +405,10 @@ async def upload_workbooks(
     _CATALOGUE_CACHE[session_id] = cat_load.valid_records
     _FARMER_CACHE[session_id] = farm_load.valid_records
 
+    aliases_cfg = load_aliases_config(_ALIASES_PATH)
+    unmapped_cats = extract_unmapped_categories(farm_load.valid_records, cat_load.valid_records, aliases_cfg)
+    cand_words, cand_syms = extract_candidate_noise_tokens(farm_load.valid_records, cat_load.valid_records, aliases_cfg)
+
     state = SyncSessionState(
         session_id=session_id,
         created_at=datetime.now(timezone.utc).isoformat(),
@@ -362,6 +427,9 @@ async def upload_workbooks(
         catalogue_mapping=cat_mapping,
         farmer_mapping=farm_mapping,
         stages=_default_stages(),
+        preflight_unmapped_categories=unmapped_cats,
+        preflight_candidate_words=cand_words,
+        preflight_candidate_symbols=cand_syms,
     )
     _SESSIONS[session_id] = state
     return state
@@ -410,8 +478,20 @@ def run_matching(session_id: str, req: RunMatchingRequest) -> SyncSessionState:
     stages[2].detail = "RapidFuzz + hard pack/unit/category constraints applied."
 
     ai_provider = create_ai_matcher_from_env() if req.use_ai else DisabledAIMatcher()
-    matcher = ProductMatcher(cat_load.valid_records, settings=cfg, ai_matcher=ai_provider)
+    aliases_cfg = load_aliases_config(_ALIASES_PATH)
+    matcher = ProductMatcher(
+        cat_load.valid_records,
+        settings=cfg,
+        aliases_cfg=aliases_cfg,
+        ai_matcher=ai_provider,
+    )
     matches = matcher.match_all(farm_load.valid_records)
+
+    ai_calls_used = ai_provider.last_run_summary.api_calls_used if ai_provider.is_enabled else 0
+    session.session_api_calls["product_matching"] = ai_calls_used
+    session.ai_batch_summary = ai_provider.last_run_summary if ai_provider.is_enabled else None
+    if ai_calls_used > 0:
+        CumulativeUsageStore(_USAGE_PATH).increment("product_matching", ai_calls_used)
 
     ai_count = sum(1 for m in matches if m.match_method == "ai_assisted")
     stages[3].status = "completed"
@@ -598,3 +678,93 @@ def download_artifact(
         raise HTTPException(status_code=404, detail=f"Artifact '{artifact}' not found for session '{session_id}'.")
 
     return FileResponse(path=target, filename=target.name)
+
+
+@app.get("/api/rules")
+def get_rules() -> dict[str, Any]:
+    cfg = load_aliases_config(_ALIASES_PATH)
+    usage = CumulativeUsageStore(_USAGE_PATH).load()
+    return {
+        "noise_words": cfg.get("noise_words", []),
+        "strip_symbols": cfg.get("strip_symbols", []),
+        "compatible_category_groups": cfg.get("compatible_category_groups", {}),
+        "product_aliases": cfg.get("product_aliases", {}),
+        "cumulative_api_calls": usage,
+    }
+
+
+@app.put("/api/rules")
+def update_rules(payload: RulesConfigPayload) -> dict[str, Any]:
+    cfg = load_aliases_config(_ALIASES_PATH)
+    cfg["noise_words"] = sorted({w.strip().lower() for w in payload.noise_words if w.strip()})
+    cfg["strip_symbols"] = [s for s in dict.fromkeys(payload.strip_symbols) if s]
+    cfg["compatible_category_groups"] = {
+        k.strip(): sorted({m.strip().lower() for m in v if m.strip()})
+        for k, v in payload.compatible_category_groups.items()
+        if k.strip()
+    }
+    cfg["product_aliases"] = {
+        k.strip().lower(): sorted({a.strip().lower() for a in v if a.strip()})
+        for k, v in payload.product_aliases.items()
+        if k.strip()
+    }
+    save_rules_config(cfg, _ALIASES_PATH)
+    return get_rules()
+
+
+@app.post("/api/rules/aliases/add")
+def add_product_alias(payload: AddAliasPayload) -> dict[str, Any]:
+    cfg = load_aliases_config(_ALIASES_PATH)
+    aliases: dict[str, list[str]] = cfg.get("product_aliases", {})
+    noise = cfg.get("noise_words")
+    syms = cfg.get("strip_symbols")
+
+    canon = normalize_product_name(payload.canonical_name, noise_words=noise, strip_symbols=syms)
+    alias = normalize_product_name(payload.alias_name, noise_words=noise, strip_symbols=syms)
+    if not canon or not alias or canon == alias:
+        return get_rules()
+
+    existing_list = [a.lower() for a in aliases.get(canon, [])]
+    if alias not in existing_list:
+        existing_list.append(alias)
+    aliases[canon] = sorted(set(existing_list))
+    cfg["product_aliases"] = aliases
+    save_rules_config(cfg, _ALIASES_PATH)
+    return get_rules()
+
+
+@app.post("/api/sessions/{session_id}/preflight/suggest", response_model=PreflightSuggestResponse)
+def suggest_preflight_rules(session_id: str, req: PreflightSuggestRequest) -> PreflightSuggestResponse:
+    session = _get_session(session_id)
+    ai_provider = create_ai_matcher_from_env()
+    if not ai_provider.is_enabled:
+        raise HTTPException(status_code=400, detail="AI provider is not configured. Add an API key in Settings.")
+
+    cfg = load_aliases_config(_ALIASES_PATH)
+    usage_store = CumulativeUsageStore(_USAGE_PATH)
+    noise_res: NoiseRuleSuggestion | None = None
+    cat_res: CategoryGroupSuggestionResult | None = None
+
+    if req.target in ("noise_rules", "both"):
+        noise_res = ai_provider.suggest_noise_rules(
+            session.preflight_candidate_words,
+            session.preflight_candidate_symbols,
+            cfg.get("noise_words", []),
+        )
+        session.session_api_calls["noise_rules"] += noise_res.api_calls_used
+        usage_store.increment("noise_rules", noise_res.api_calls_used)
+
+    if req.target in ("category_groups", "both"):
+        cat_res = ai_provider.suggest_category_groups(
+            session.preflight_unmapped_categories,
+            cfg.get("compatible_category_groups", {}),
+        )
+        session.session_api_calls["category_groups"] += cat_res.api_calls_used
+        usage_store.increment("category_groups", cat_res.api_calls_used)
+
+    return PreflightSuggestResponse(
+        noise_suggestion=noise_res,
+        category_suggestion=cat_res,
+        session_api_calls=session.session_api_calls,
+        cumulative_api_calls=usage_store.load(),
+    )
