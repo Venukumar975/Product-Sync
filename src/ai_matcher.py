@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Literal
 
 import httpx
@@ -41,6 +42,16 @@ class AIMatchRunSummary(BaseModel):
     batches: list[BatchExecutionState] = Field(default_factory=list)
 
 
+class NoiseRuleBatch(BaseModel):
+    """Per-batch noise word suggestions with frequency metadata."""
+
+    batch_index: int
+    min_count: int = 0
+    max_count: int = 0
+    suggested_noise_words: list[str] = Field(default_factory=list)
+    model_used: str | None = None
+
+
 class NoiseRuleSuggestion(BaseModel):
     """Structured AI suggestion for new noise words and strip symbols."""
 
@@ -48,6 +59,7 @@ class NoiseRuleSuggestion(BaseModel):
     suggested_strip_symbols: list[str] = Field(default_factory=list)
     reason: str = ""
     api_calls_used: int = 0
+    batches: list[NoiseRuleBatch] = Field(default_factory=list)
 
 
 class CategoryGroupSuggestionItem(BaseModel):
@@ -93,6 +105,7 @@ class AIMatcherProvider(ABC):
         candidate_words: list[str],
         candidate_symbols: list[str],
         existing_noise_words: list[str],
+        word_counts: dict[str, int] | None = None,
     ) -> NoiseRuleSuggestion:
         """Suggest new filler/noise words and symbols from pre-filtered candidates."""
         return NoiseRuleSuggestion()
@@ -440,25 +453,152 @@ class GeminiAIMatcher(AIMatcherProvider):
         candidate_words: list[str],
         candidate_symbols: list[str],
         existing_noise_words: list[str],
+        word_counts: dict[str, int] | None = None,
     ) -> NoiseRuleSuggestion:
         if not candidate_words and not candidate_symbols:
             return NoiseRuleSuggestion(reason="No new candidate filler words or symbols found.", api_calls_used=0)
 
-        prompt = (
-            "You are cleaning e-commerce grocery product names.\n"
-            "From the pre-filtered candidate words and symbols below, select ONLY generic marketing/filler "
-            "words (e.g. 'desi', 'premium', 'offer', 'farm', 'grade') or separator symbols that can be "
-            "safely stripped without removing actual product identity words.\n"
-            "Do NOT include real product names (e.g. 'mango', 'apple', 'tomato', 'atta', 'rice').\n"
-            f"Already known noise words: {json.dumps(existing_noise_words)}\n"
-            f"Candidate repeated words: {json.dumps(candidate_words)}\n"
-            f"Candidate symbols: {json.dumps(candidate_symbols)}\n"
-            'Return strict JSON: {"suggested_noise_words": [str], "suggested_strip_symbols": [str], "reason": str}.'
+        noise_batch_size = 40
+        word_chunks = (
+            [candidate_words[i : i + noise_batch_size] for i in range(0, len(candidate_words), noise_batch_size)]
+            if candidate_words
+            else [[]]
         )
-        raw_text, calls = self._call_structured_json(prompt)
-        parsed = NoiseRuleSuggestion.model_validate_json(raw_text)
-        parsed.api_calls_used = calls
-        return parsed
+
+        # Resolve healthy model queue once before parallel dispatch
+        own_client = self._client is None
+        init_client = self._client or httpx.Client(timeout=self._timeout)
+        try:
+            model_queue = self._resolve_model_queue(init_client)
+        finally:
+            if own_client:
+                init_client.close()
+        if not model_queue:
+            raise RuntimeError("No active Gemini models available.")
+
+        def _run_batch(b_idx: int, batch_words: list[str], batch_syms: list[str]) -> tuple[NoiseRuleBatch, list[str], str, int]:
+            counts_in_batch = [word_counts[w] for w in batch_words if word_counts and w in word_counts]
+            min_cnt = min(counts_in_batch) if counts_in_batch else 0
+            max_cnt = max(counts_in_batch) if counts_in_batch else 0
+            freq_line = (
+                f"Batch {b_idx + 1} frequency range: every word appears in at least {min_cnt} product(s) "
+                f"(up to {max_cnt} product(s)).\n"
+                if min_cnt > 0
+                else ""
+            )
+            prompt = (
+                "You are cleaning e-commerce grocery product names.\n"
+                "From the pre-filtered candidate words and symbols below, select ONLY generic marketing/filler "
+                "words (e.g. 'desi', 'premium', 'offer', 'farm', 'grade', 'natural', 'fresh', 'made', 'from') "
+                "or separator symbols that can be safely stripped without removing actual product identity words.\n"
+                "Do NOT include real product names (e.g. 'mango', 'apple', 'tomato', 'atta', 'rice', 'milk', 'oil').\n"
+                f"{freq_line}"
+                f"Already known noise words: {json.dumps(existing_noise_words)}\n"
+                f"Candidate repeated words (sorted most-frequent first): {json.dumps(batch_words)}\n"
+                f"Candidate symbols: {json.dumps(batch_syms)}\n"
+                'Return strict JSON: {"suggested_noise_words": [str], "suggested_strip_symbols": [str], "reason": str}.'
+            )
+
+            body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
+            }
+            headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
+
+            # Rotate starting model across cached healthy models for parallel batches, with failover
+            start_ptr = b_idx % len(model_queue)
+            ordered_models = model_queue[start_ptr:] + model_queue[:start_ptr]
+            last_exc: Exception | None = None
+            calls = 0
+            worker_own = self._client is None
+            worker_client = self._client or httpx.Client(timeout=self._timeout)
+            try:
+                for model_name in ordered_models:
+                    calls += 1
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                    try:
+                        resp = _post_with_retries(
+                            worker_client,
+                            url,
+                            headers=headers,
+                            json_body=body,
+                            max_retries=self._max_retries,
+                            base_backoff=self._base_backoff,
+                        )
+                        raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed = NoiseRuleSuggestion.model_validate_json(raw_text)
+                        batch_meta = NoiseRuleBatch(
+                            batch_index=b_idx,
+                            min_count=min_cnt,
+                            max_count=max_cnt,
+                            suggested_noise_words=parsed.suggested_noise_words,
+                            model_used=model_name,
+                        )
+                        return batch_meta, parsed.suggested_strip_symbols, parsed.reason, calls
+                    except httpx.HTTPStatusError as exc:
+                        last_exc = exc
+                        if exc.response.status_code in (404, 410):
+                            flush_dead_model(self._api_key, model_name, self._cache_path)
+                        continue
+                    except Exception as exc:
+                        last_exc = exc
+                        continue
+                assert last_exc is not None
+                raise last_exc
+            finally:
+                if worker_own:
+                    worker_client.close()
+
+        # Parallel execution strictly for noise-word batches
+        batch_results: list[tuple[NoiseRuleBatch, list[str], str, int]] = []
+        if len(word_chunks) == 1:
+            batch_results.append(_run_batch(0, word_chunks[0], candidate_symbols))
+        else:
+            max_workers = min(len(word_chunks), max(len(model_queue), 2), 4)
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = [
+                    pool.submit(_run_batch, idx, chunk, candidate_symbols if idx == 0 else [])
+                    for idx, chunk in enumerate(word_chunks)
+                ]
+                for fut in as_completed(futures):
+                    batch_results.append(fut.result())
+
+        batch_results.sort(key=lambda r: r[0].batch_index)
+
+        seen_words: set[str] = set()
+        merged_words: list[str] = []
+        seen_syms: set[str] = set()
+        merged_syms: list[str] = []
+        batches_out: list[NoiseRuleBatch] = []
+        reasons: list[str] = []
+        total_calls = 0
+
+        for b_meta, b_syms, b_reason, calls in batch_results:
+            total_calls += calls
+            clean_batch_words: list[str] = []
+            for w in b_meta.suggested_noise_words:
+                wl = w.strip().lower()
+                if wl and wl not in seen_words:
+                    seen_words.add(wl)
+                    merged_words.append(wl)
+                    clean_batch_words.append(wl)
+            b_meta.suggested_noise_words = clean_batch_words
+            batches_out.append(b_meta)
+
+            for s in b_syms:
+                if s and s not in seen_syms:
+                    seen_syms.add(s)
+                    merged_syms.append(s)
+            if b_reason:
+                reasons.append(b_reason)
+
+        return NoiseRuleSuggestion(
+            suggested_noise_words=merged_words,
+            suggested_strip_symbols=merged_syms,
+            reason=" | ".join(reasons[:2]),
+            api_calls_used=total_calls,
+            batches=batches_out,
+        )
 
     def suggest_category_groups(
         self,

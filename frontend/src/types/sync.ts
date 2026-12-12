@@ -195,6 +195,16 @@ export interface SyncSessionState {
   farmer_total_rows: number;
   catalogue_sample_rows: Record<string, unknown>[];
   farmer_sample_rows: Record<string, unknown>[];
+  catalogue_summary?: {
+    unique_skus?: number;
+    categories_count?: number;
+    units?: string[];
+  };
+  farmer_summary?: {
+    total_packs?: number;
+    categories_count?: number;
+    units?: string[];
+  };
   catalogue_issues: DataQualityIssue[];
   farmer_issues: DataQualityIssue[];
   catalogue_mapping: CatalogueColumnMapping;
@@ -227,6 +237,13 @@ export interface PreflightSuggestResponse {
     suggested_strip_symbols: string[];
     reason: string;
     api_calls_used: number;
+    batches?: {
+      batch_index: number;
+      min_count: number;
+      max_count: number;
+      suggested_noise_words: string[];
+      model_used?: string | null;
+    }[];
   } | null;
   category_suggestion: {
     mappings: {
@@ -270,6 +287,7 @@ export interface AppSettingsResponse {
   ai_auto_approve_threshold: number;
   size_tolerance_ratio: number;
   ambiguity_margin: number;
+  noise_min_frequency: number;
   stock_unit_convention: 'pack_count' | 'base_unit';
   ai_provider: string;
   ai_model: string;

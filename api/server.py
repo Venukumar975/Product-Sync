@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import inspect
 import io
 import json
 import logging
@@ -35,7 +36,7 @@ from src.config_manager import (
     CumulativeUsageStore,
     DEFAULT_ALIASES_PATH,
     DEFAULT_USAGE_PATH,
-    extract_candidate_noise_tokens,
+    extract_candidate_noise_tokens_with_counts,
     extract_unmapped_categories,
     save_rules_config,
 )
@@ -98,6 +99,8 @@ class SyncSessionState(BaseModel):
     farmer_total_rows: int
     catalogue_sample_rows: list[dict[str, Any]]
     farmer_sample_rows: list[dict[str, Any]]
+    catalogue_summary: dict[str, Any] = Field(default_factory=dict)
+    farmer_summary: dict[str, Any] = Field(default_factory=dict)
     catalogue_issues: list[DataQualityIssue]
     farmer_issues: list[DataQualityIssue]
     catalogue_mapping: CatalogueColumnMapping
@@ -112,6 +115,7 @@ class SyncSessionState(BaseModel):
     preflight_unmapped_categories: list[str] = Field(default_factory=list)
     preflight_candidate_words: list[str] = Field(default_factory=list)
     preflight_candidate_symbols: list[str] = Field(default_factory=list)
+    preflight_word_counts: dict[str, int] = Field(default_factory=dict)
     session_api_calls: dict[str, int] = Field(
         default_factory=lambda: {
             "noise_rules": 0,
@@ -172,6 +176,7 @@ class SettingsUpdateRequest(BaseModel):
     ai_auto_approve_threshold: float = Field(ge=0.0, le=1.0)
     size_tolerance_ratio: float = Field(default=0.10, ge=0.0, le=0.5)
     ambiguity_margin: float = Field(default=0.03, ge=0.0, le=0.25)
+    noise_min_frequency: int = Field(default=3, ge=1, le=50)
     stock_unit_convention: Literal["pack_count", "base_unit"]
 
 
@@ -310,6 +315,7 @@ def get_settings() -> dict[str, Any]:
         "ai_auto_approve_threshold": _RUNTIME_SETTINGS.matching.ai_auto_approve_threshold,
         "size_tolerance_ratio": _RUNTIME_SETTINGS.matching.size_tolerance_ratio,
         "ambiguity_margin": _RUNTIME_SETTINGS.matching.ambiguity_margin,
+        "noise_min_frequency": _RUNTIME_SETTINGS.matching.noise_min_frequency,
         "stock_unit_convention": _RUNTIME_SETTINGS.stock_unit_convention,
         "ai_provider": os.getenv("AI_PROVIDER", "gemini"),
         "ai_model": active_model or os.getenv("AI_MODEL", "auto"),
@@ -369,6 +375,7 @@ def update_settings(payload: SettingsUpdateRequest) -> dict[str, Any]:
         ai_auto_approve_threshold=payload.ai_auto_approve_threshold,
         size_tolerance_ratio=payload.size_tolerance_ratio,
         ambiguity_margin=payload.ambiguity_margin,
+        noise_min_frequency=payload.noise_min_frequency,
     )
     _RUNTIME_SETTINGS.stock_unit_convention = payload.stock_unit_convention
     return get_settings()
@@ -407,7 +414,43 @@ async def upload_workbooks(
 
     aliases_cfg = load_aliases_config(_ALIASES_PATH)
     unmapped_cats = extract_unmapped_categories(farm_load.valid_records, cat_load.valid_records, aliases_cfg)
-    cand_words, cand_syms = extract_candidate_noise_tokens(farm_load.valid_records, cat_load.valid_records, aliases_cfg)
+    cand_words, cand_syms, cand_counts = extract_candidate_noise_tokens_with_counts(
+        farm_load.valid_records,
+        cat_load.valid_records,
+        aliases_cfg,
+        min_frequency=_RUNTIME_SETTINGS.matching.noise_min_frequency,
+    )
+
+    # Pick up to 5 diverse active catalogue products for Step 2 preview
+    diverse_cat_rows: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    for r in cat_load.valid_records:
+        if r.category.strip().lower() == "not used":
+            continue
+        key = r.parent_product_name.strip().lower()
+        if key not in seen_names:
+            seen_names.add(key)
+            diverse_cat_rows.append(r.model_dump())
+            if len(diverse_cat_rows) >= 5:
+                break
+    if len(diverse_cat_rows) < 5:
+        for r in cat_load.valid_records:
+            d = r.model_dump()
+            if d not in diverse_cat_rows:
+                diverse_cat_rows.append(d)
+                if len(diverse_cat_rows) >= 5:
+                    break
+
+    cat_summary = {
+        "unique_skus": len({r.item_code for r in cat_load.valid_records if r.item_code}),
+        "categories_count": len({r.category.strip() for r in cat_load.valid_records if r.category.strip() and r.category.strip().lower() != "not used"}),
+        "units": sorted({r.unit.strip() for r in cat_load.valid_records if r.unit.strip()})[:6],
+    }
+    farm_summary = {
+        "total_packs": sum(r.count_of_pack for r in farm_load.valid_records),
+        "categories_count": len({r.product_category.strip() for r in farm_load.valid_records if r.product_category.strip()}),
+        "units": sorted({r.unit.strip() for r in farm_load.valid_records if r.unit.strip()})[:6],
+    }
 
     state = SyncSessionState(
         session_id=session_id,
@@ -420,8 +463,10 @@ async def upload_workbooks(
         farmer_columns=farm_load.columns_found,
         catalogue_total_rows=cat_load.total_raw_rows,
         farmer_total_rows=farm_load.total_raw_rows,
-        catalogue_sample_rows=[r.model_dump() for r in cat_load.valid_records[:5]],
+        catalogue_sample_rows=diverse_cat_rows,
         farmer_sample_rows=[r.model_dump() for r in farm_load.valid_records[:10]],
+        catalogue_summary=cat_summary,
+        farmer_summary=farm_summary,
         catalogue_issues=cat_load.issues,
         farmer_issues=farm_load.issues,
         catalogue_mapping=cat_mapping,
@@ -430,6 +475,7 @@ async def upload_workbooks(
         preflight_unmapped_categories=unmapped_cats,
         preflight_candidate_words=cand_words,
         preflight_candidate_symbols=cand_syms,
+        preflight_word_counts=cand_counts,
     )
     _SESSIONS[session_id] = state
     return state
@@ -745,20 +791,34 @@ def suggest_preflight_rules(session_id: str, req: PreflightSuggestRequest) -> Pr
     farm_records = _FARMER_CACHE.get(session_id)
     if cat_records is not None and farm_records is not None:
         session.preflight_unmapped_categories = extract_unmapped_categories(farm_records, cat_records, cfg)
-        cand_words, cand_syms = extract_candidate_noise_tokens(farm_records, cat_records, cfg)
+        cand_words, cand_syms, cand_counts = extract_candidate_noise_tokens_with_counts(
+            farm_records,
+            cat_records,
+            cfg,
+            min_frequency=_RUNTIME_SETTINGS.matching.noise_min_frequency,
+        )
         session.preflight_candidate_words = cand_words
         session.preflight_candidate_symbols = cand_syms
+        session.preflight_word_counts = cand_counts
 
     usage_store = CumulativeUsageStore(_USAGE_PATH)
     noise_res: NoiseRuleSuggestion | None = None
     cat_res: CategoryGroupSuggestionResult | None = None
 
     if req.target in ("noise_rules", "both"):
-        noise_res = ai_provider.suggest_noise_rules(
-            session.preflight_candidate_words,
-            session.preflight_candidate_symbols,
-            cfg.get("noise_words", []),
-        )
+        if "word_counts" in inspect.signature(ai_provider.suggest_noise_rules).parameters:
+            noise_res = ai_provider.suggest_noise_rules(
+                session.preflight_candidate_words,
+                session.preflight_candidate_symbols,
+                cfg.get("noise_words", []),
+                word_counts=session.preflight_word_counts,
+            )
+        else:
+            noise_res = ai_provider.suggest_noise_rules(
+                session.preflight_candidate_words,
+                session.preflight_candidate_symbols,
+                cfg.get("noise_words", []),
+            )
         session.session_api_calls["noise_rules"] += noise_res.api_calls_used
         usage_store.increment("noise_rules", noise_res.api_calls_used)
 

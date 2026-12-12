@@ -75,14 +75,14 @@ def extract_unmapped_categories(
     return sorted(seen.values())
 
 
-def extract_candidate_noise_tokens(
+def extract_candidate_noise_tokens_with_counts(
     farmer_rows: list[FarmerExtractRow],
     cat_rows: list[CatalogueProduct],
     aliases_cfg: dict[str, Any],
     *,
     min_frequency: int = 3,
-) -> tuple[list[str], list[str]]:
-    """Pre-filter product names to extract only repeated uncatalogued filler words and symbols."""
+) -> tuple[list[str], list[str], dict[str, int]]:
+    """Pre-filter product names to extract all repeated uncatalogued filler words (with counts) and symbols."""
     existing_noise = {w.strip().lower() for w in aliases_cfg.get("noise_words", [])}
     raw_symbols = aliases_cfg.get("strip_symbols", [])
     existing_symbols = set(raw_symbols) if raw_symbols else {"/", "-", "_", ",", ".", ";", ":"}
@@ -119,17 +119,36 @@ def extract_candidate_noise_tokens(
         for w in unique_words_in_row:
             word_doc_freq[w] += 1
 
-    candidate_words = [
-        word
-        for word, count in word_doc_freq.most_common(40)
+    filtered_words = [
+        (word, count)
+        for word, count in word_doc_freq.most_common()
         if count >= min_frequency
     ]
+    candidate_words = [word for word, _ in filtered_words]
+    word_counts = {word: count for word, count in filtered_words}
     candidate_symbols = [
         sym
         for sym, count in symbol_counts.most_common(15)
         if count >= 2
     ]
-    return candidate_words, candidate_symbols
+    return candidate_words, candidate_symbols, word_counts
+
+
+def extract_candidate_noise_tokens(
+    farmer_rows: list[FarmerExtractRow],
+    cat_rows: list[CatalogueProduct],
+    aliases_cfg: dict[str, Any],
+    *,
+    min_frequency: int = 3,
+) -> tuple[list[str], list[str]]:
+    """Pre-filter product names to extract repeated uncatalogued filler words and symbols."""
+    words, syms, _ = extract_candidate_noise_tokens_with_counts(
+        farmer_rows,
+        cat_rows,
+        aliases_cfg,
+        min_frequency=min_frequency,
+    )
+    return words, syms
 
 
 class CumulativeUsageStore:

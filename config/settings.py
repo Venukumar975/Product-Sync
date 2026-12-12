@@ -94,6 +94,7 @@ class MatchingSettings(BaseModel):
     ai_auto_approve_threshold: float = Field(default=0.90, ge=0.0, le=1.0)
     size_tolerance_ratio: float = Field(default=0.10, ge=0.0, le=0.5)
     ambiguity_margin: float = Field(default=0.03, ge=0.0, le=0.25)
+    noise_min_frequency: int = Field(default=3, ge=1, le=50)
 
 
 class AppSettings(BaseModel):

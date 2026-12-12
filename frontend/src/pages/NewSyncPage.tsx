@@ -3,13 +3,13 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   Minus,
   Play,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  X,
   XCircle,
 } from 'lucide-react';
 import { FileDropzone } from '../components/common/FileDropzone';
@@ -185,20 +185,9 @@ export function NewSyncPage({
   }, [session, resultFilter, searchQuery]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-            New Synchronization
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Upload both Excel workbooks, inspect schemas, and run staged product matching.
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       {/* Stepper */}
-      <nav aria-label="Sync workflow steps" className="bg-white border border-slate-200 rounded-xl p-3">
+      <nav aria-label="Sync workflow steps" className="bg-white border border-slate-200 rounded-xl p-2.5">
         <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
             { num: 1 as const, label: '1. Upload Files' },
@@ -282,33 +271,227 @@ export function NewSyncPage({
 
       {/* Step 2: Preview & Validate */}
       {step === 2 && session && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Catalogue: {session.catalogue_filename}
-                </h2>
-                <StatusBadge label={`${session.catalogue_total_rows} rows`} tone="info" />
-              </div>
-              <p className="text-xs text-slate-500">
-                Columns ({session.catalogue_columns.length}): {session.catalogue_columns.join(', ')}
-              </p>
-              {session.catalogue_issues.length > 0 && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-                  <p className="font-medium flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {session.catalogue_issues.length} data-quality notice(s)
-                  </p>
-                  <p className="text-amber-800">{session.catalogue_issues[0].message}</p>
-                </div>
+        <div className="space-y-4">
+          {/* Top Unified Action Bar — Left: Options | Right: Workflow Actions */}
+          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={useAi}
+                disabled={!aiConfigured}
+                onClick={() => aiConfigured && setUseAi((v) => !v)}
+                className={`inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors shadow-2xs disabled:opacity-45 ${
+                  useAi
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950 hover:bg-emerald-100'
+                    : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${useAi ? 'text-emerald-700' : 'text-slate-500'}`} />
+                <span>
+                  AI Semantic Matching
+                  {!aiConfigured ? ' (No API Key)' : ''}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                    useAi ? 'bg-[#1B4332]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                      useAi ? 'translate-x-3.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {catMapping && farmerMapping && (
+                <button
+                  type="button"
+                  onClick={() => setShowMappings(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 shadow-2xs"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Column Mappings</span>
+                </button>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={
+                  !aiConfigured ||
+                  preflightLoading ||
+                  (session.preflight_unmapped_categories.length === 0 &&
+                    session.preflight_candidate_words.length === 0)
+                }
+                onClick={handlePreflightSuggest}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors shadow-2xs disabled:opacity-45 ${
+                  session.preflight_unmapped_categories.length > 0
+                    ? 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
+                    : 'bg-blue-50 border-blue-300 text-blue-950 hover:bg-blue-100'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{preflightLoading ? 'Analyzing...' : 'Pre-Flight Rules'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRunMatching}
+                disabled={running}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-[#1B4332] to-[#2D6A4F] hover:opacity-95 shadow-2xs"
+              >
+                <Play className="w-4 h-4" />
+                <span>Run Reconciliation</span>
+              </button>
+            </div>
+          </div>
+
+          {(rulesSavedNotice || preflightResult) && (
+            <div className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
+              {rulesSavedNotice ? (
+                <span className="text-emerald-800 font-medium">{rulesSavedNotice}</span>
+              ) : (
+                <span className="text-amber-900 font-medium">
+                  Pre-Flight AI suggestions are ready for review.
+                </span>
+              )}
+              {preflightResult && (
+                <button
+                  type="button"
+                  onClick={() => setReviewModalMode('preflight')}
+                  className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-semibold hover:bg-amber-200"
+                >
+                  Open Review Popup
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Column Mappings Modal Popup */}
+          {showMappings && catMapping && farmerMapping && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="col-mappings-modal-title"
+            >
+              <div className="bg-white border border-slate-300 rounded-2xl shadow-xl max-w-2xl w-full overflow-hidden">
+                <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h3 id="col-mappings-modal-title" className="text-sm font-semibold text-slate-900">
+                      Column Mappings (Auto-detected)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Override any column mapping if your workbook uses custom headers.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowMappings(false)}
+                    aria-label="Close column mappings"
+                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+                  <div className="space-y-2.5">
+                    <p className="font-semibold text-slate-800">Catalogue Columns</p>
+                    {(['parent_product_name', 'item_code', 'sale_price', 'mrp', 'stock'] as const).map((field) => (
+                      <label key={field} className="flex items-center justify-between gap-2">
+                        <span className="text-slate-600 font-mono">{field}</span>
+                        <select
+                          value={catMapping[field]}
+                          onChange={(e) => setCatMapping({ ...catMapping, [field]: e.target.value })}
+                          className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                        >
+                          {session.catalogue_columns.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="space-y-2.5">
+                    <p className="font-semibold text-slate-800">Farmer Extract Columns</p>
+                    {(['product_name', 'delivered_quantity', 'pack_size', 'count_of_pack', 'sale_price', 'mrp'] as const).map((field) => (
+                      <label key={field} className="flex items-center justify-between gap-2">
+                        <span className="text-slate-600 font-mono">{field}</span>
+                        <select
+                          value={farmerMapping[field]}
+                          onChange={(e) => setFarmerMapping({ ...farmerMapping, [field]: e.target.value })}
+                          className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                        >
+                          {session.farmer_columns.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowMappings(false)}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#1B4332] hover:opacity-95"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Side-by-side Dataset Previews */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 truncate">
+                    Catalogue: {session.catalogue_filename}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <StatusBadge label="Schema Valid" tone="success" />
+                  <StatusBadge label={`${session.catalogue_total_rows} rows`} tone="info" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Unique SKUs</p>
+                  <p className="font-semibold text-slate-900 tabular-nums mt-0.5">
+                    {session.catalogue_summary?.unique_skus ?? session.catalogue_total_rows}
+                  </p>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Categories</p>
+                  <p className="font-semibold text-slate-900 tabular-nums mt-0.5">
+                    {session.catalogue_summary?.categories_count ?? '—'}
+                  </p>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Units</p>
+                  <p className="font-medium text-slate-800 truncate mt-0.5">
+                    {(session.catalogue_summary?.units ?? []).join(', ') || '—'}
+                  </p>
+                </div>
+              </div>
+
               <div className="overflow-x-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-2">SKU</th>
-                      <th className="px-3 py-2">Product</th>
+                      <th className="px-3 py-2">Sample Product</th>
+                      <th className="px-3 py-2">Category</th>
                       <th className="px-3 py-2">Pack</th>
                       <th className="px-3 py-2 text-right">Stock</th>
                     </tr>
@@ -316,9 +499,14 @@ export function NewSyncPage({
                   <tbody className="divide-y divide-slate-100">
                     {session.catalogue_sample_rows.map((r, i) => (
                       <tr key={i}>
-                        <td className="px-3 py-2 font-mono">{String(r.item_code ?? '')}</td>
-                        <td className="px-3 py-2">{String(r.parent_product_name ?? '')}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
+                          {String(r.item_code ?? '')}
+                        </td>
+                        <td className="px-3 py-2 font-medium text-slate-900">
+                          {String(r.parent_product_name ?? '')}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{String(r.category ?? '')}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">
                           {String(r.quantity ?? '')} {String(r.unit ?? '')}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">{String(r.stock ?? '')}</td>
@@ -329,26 +517,54 @@ export function NewSyncPage({
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Farmer Extract: {session.farmer_filename}
-                </h2>
-                <StatusBadge label={`${session.farmer_total_rows} rows`} tone="info" />
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 truncate">
+                    Farmer Extract: {session.farmer_filename}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <StatusBadge
+                    label={
+                      session.farmer_issues.length === 0
+                        ? 'Schema Valid'
+                        : `${session.farmer_issues.length} Warning(s)`
+                    }
+                    tone={session.farmer_issues.length === 0 ? 'success' : 'warning'}
+                  />
+                  <StatusBadge label={`${session.farmer_total_rows} rows`} tone="info" />
+                </div>
               </div>
-              <p className="text-xs text-slate-500">
-                Columns ({session.farmer_columns.length}): {session.farmer_columns.join(', ')}
-              </p>
-              {session.farmer_issues.length === 0 ? (
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  All incoming rows passed schema and numeric validation.
+
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Incoming Rows</p>
+                  <p className="font-semibold text-slate-900 tabular-nums mt-0.5">
+                    {session.farmer_total_rows}
+                  </p>
                 </div>
-              ) : (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  {session.farmer_issues.length} validation warning(s) detected.
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Total Packs</p>
+                  <p className="font-semibold text-slate-900 tabular-nums mt-0.5">
+                    {session.farmer_summary?.total_packs ?? '—'}
+                  </p>
                 </div>
-              )}
+                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] text-slate-500">Categories</p>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {session.farmer_summary?.categories_count ?? '—'}
+                    </span>
+                    {session.preflight_unmapped_categories.length > 0 && (
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-medium">
+                        {session.preflight_unmapped_categories.length} unmapped
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="overflow-x-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
@@ -363,13 +579,17 @@ export function NewSyncPage({
                   <tbody className="divide-y divide-slate-100">
                     {session.farmer_sample_rows.slice(0, 5).map((r, i) => (
                       <tr key={i}>
-                        <td className="px-3 py-2 font-medium">{String(r.product_name ?? '')}</td>
+                        <td className="px-3 py-2 font-medium text-slate-900">
+                          {String(r.product_name ?? '')}
+                        </td>
                         <td className="px-3 py-2 text-slate-600">{String(r.product_category ?? '')}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 whitespace-nowrap">
                           {String(r.pack_size ?? '')} {String(r.unit ?? '')}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{String(r.count_of_pack ?? '')}</td>
                         <td className="px-3 py-2 text-right tabular-nums">
+                          {String(r.count_of_pack ?? '')}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                           ₹{String(r.sale_price ?? '')} / ₹{String(r.mrp ?? '')}
                         </td>
                       </tr>
@@ -377,155 +597,6 @@ export function NewSyncPage({
                   </tbody>
                 </table>
               </div>
-            </div>
-          </div>
-
-          {/* Progressive disclosure: Column Mappings */}
-          {catMapping && farmerMapping && (
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <button
-                type="button"
-                onClick={() => setShowMappings((v) => !v)}
-                className="w-full flex items-center justify-between text-sm font-medium text-slate-800"
-              >
-                <span>Column Mappings (Auto-detected)</span>
-                {showMappings ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-              {showMappings && (
-                <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-200 text-xs">
-                  <div className="space-y-2">
-                    <p className="font-semibold text-slate-700">Catalogue Columns</p>
-                    {(['parent_product_name', 'item_code', 'sale_price', 'mrp', 'stock'] as const).map((field) => (
-                      <label key={field} className="flex items-center justify-between gap-2">
-                        <span className="text-slate-600">{field}</span>
-                        <select
-                          value={catMapping[field]}
-                          onChange={(e) => setCatMapping({ ...catMapping, [field]: e.target.value })}
-                          className="border border-slate-300 rounded px-2 py-1 bg-white"
-                        >
-                          {session.catalogue_columns.map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="space-y-2">
-                    <p className="font-semibold text-slate-700">Farmer Extract Columns</p>
-                    {(['product_name', 'delivered_quantity', 'pack_size', 'count_of_pack', 'sale_price', 'mrp'] as const).map((field) => (
-                      <label key={field} className="flex items-center justify-between gap-2">
-                        <span className="text-slate-600">{field}</span>
-                        <select
-                          value={farmerMapping[field]}
-                          onChange={(e) => setFarmerMapping({ ...farmerMapping, [field]: e.target.value })}
-                          className="border border-slate-300 rounded px-2 py-1 bg-white"
-                        >
-                          {session.farmer_columns.map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Pre-Flight Rules Check (Before Stage 1) */}
-          <div className="bg-white border border-slate-300 rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 bg-blue-50/70 border-b border-blue-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-blue-950">
-                  Pre-Flight Rules Check (Pre-Filtered Before AI)
-                </h3>
-                <p className="text-xs text-blue-900/80">
-                  Unmapped categories:{' '}
-                  <strong>{session.preflight_unmapped_categories.length}</strong> · Repeated
-                  candidate filler words:{' '}
-                  <strong>{session.preflight_candidate_words.length}</strong>
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-blue-900 border border-blue-300">
-                  Noise AI Calls: {session.session_api_calls?.noise_rules ?? 0}
-                </span>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-blue-900 border border-blue-300">
-                  Category AI Calls: {session.session_api_calls?.category_groups ?? 0}
-                </span>
-                <button
-                  type="button"
-                  disabled={
-                    !aiConfigured ||
-                    preflightLoading ||
-                    (session.preflight_unmapped_categories.length === 0 &&
-                      session.preflight_candidate_words.length === 0)
-                  }
-                  onClick={handlePreflightSuggest}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1B4332] text-white hover:opacity-95 disabled:opacity-40"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{preflightLoading ? 'Analyzing...' : 'AI Suggest New Rules'}</span>
-                </button>
-              </div>
-            </div>
-
-            {(rulesSavedNotice || preflightResult) && (
-              <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs">
-                {rulesSavedNotice ? (
-                  <span className="text-emerald-800 font-medium">{rulesSavedNotice}</span>
-                ) : (
-                  <span className="text-amber-900 font-medium">
-                    AI suggestions ready for review.
-                  </span>
-                )}
-                {preflightResult && (
-                  <button
-                    type="button"
-                    onClick={() => setReviewModalMode('preflight')}
-                    className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-semibold hover:bg-amber-200"
-                  >
-                    Open Review Popup
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Matching Options + Run CTA */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useAi}
-                disabled={!aiConfigured}
-                onChange={(e) => setUseAi(e.target.checked)}
-                className="rounded border-slate-300 text-[#1B4332] focus:ring-[#1B4332]"
-              />
-              <Sparkles className="w-4 h-4 text-[#1B4332]" />
-              <span>
-                Enable AI-assisted semantic matching for unresolved products
-                {!aiConfigured && ' (API key not configured)'}
-              </span>
-            </label>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={handleRunMatching}
-                disabled={running}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-gradient-to-r from-[#1B4332] to-[#2D6A4F] hover:opacity-95"
-              >
-                <Play className="w-4 h-4" />
-                <span>Run Reconciliation</span>
-              </button>
             </div>
           </div>
         </div>
@@ -561,37 +632,67 @@ export function NewSyncPage({
 
       {/* Step 4: Reconciliation Results */}
       {step === 4 && session?.plan && (
-        <div className="space-y-5">
-          {session.ai_batch_summary && (
-            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                <strong>AI Batch Engine:</strong> {session.ai_batch_summary.batches_succeeded}/
-                {session.ai_batch_summary.batches_total} batch(es) succeeded
-                {session.ai_batch_summary.model_used
-                  ? ` using ${session.ai_batch_summary.model_used}`
-                  : ''}
-                .
-              </span>
-              <span className="font-semibold">
-                Session AI Matching Calls: {session.ai_batch_summary.api_calls_used}
-              </span>
-              {session.matches.some(
-                (m) => m.match_method === 'ai_assisted' && m.selected_catalogue_product,
-              ) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const rulesRes = await api.getRules();
-                    setCurrentRules(rulesRes);
-                    setReviewModalMode('aliases');
-                  }}
-                  className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-400 font-semibold hover:bg-amber-200"
-                >
-                  Review &amp; Save AI Aliases
-                </button>
+        <div className="space-y-4">
+          {/* Top Unified Action Bar — session-wide actions above summary cards */}
+          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+              {session.ai_batch_summary ? (
+                <>
+                  <span className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-900">
+                    <strong>AI Batch Engine:</strong> {session.ai_batch_summary.batches_succeeded}/
+                    {session.ai_batch_summary.batches_total} batch(es)
+                    {session.ai_batch_summary.model_used
+                      ? ` (${session.ai_batch_summary.model_used})`
+                      : ''}
+                  </span>
+                  <span className="font-semibold text-slate-700">
+                    AI Calls: {session.ai_batch_summary.api_calls_used}
+                  </span>
+                </>
+              ) : (
+                <span className="font-medium text-slate-700">
+                  Reconciliation complete — inspect results below or proceed to update preview.
+                </span>
               )}
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {session.ai_batch_summary &&
+                session.matches.some(
+                  (m) => m.match_method === 'ai_assisted' && m.selected_catalogue_product,
+                ) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const rulesRes = await api.getRules();
+                      setCurrentRules(rulesRes);
+                      setReviewModalMode('aliases');
+                    }}
+                    className="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-950 border border-amber-300 hover:bg-amber-100"
+                  >
+                    Review &amp; Save AI Aliases
+                  </button>
+                )}
+              {session.plan.manual_review_records.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('match-review')}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-100 text-amber-950 border border-amber-300 hover:bg-amber-200"
+                >
+                  Review {session.plan.manual_review_records.length} Uncertain Match(es)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('update-preview')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium text-white bg-gradient-to-r from-[#1B4332] to-[#2D6A4F] hover:opacity-95 shadow-2xs"
+              >
+                <span>Preview Updates</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
           {/* Pipeline Stages Summary */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <button
@@ -654,9 +755,9 @@ export function NewSyncPage({
             </button>
           </div>
 
-          {/* Search & Actions */}
+          {/* Search & Scrollable Results Table */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="relative flex-1 max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -668,32 +769,21 @@ export function NewSyncPage({
                   className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
                 />
               </div>
-
-              <div className="flex items-center gap-2.5">
-                {session.plan.manual_review_records.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('match-review')}
-                    className="px-4 py-2 rounded-lg text-xs font-medium bg-amber-100 text-amber-900 hover:bg-amber-200"
-                  >
-                    Review {session.plan.manual_review_records.length} Uncertain Match(es)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('update-preview')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium text-white bg-[#1B4332] hover:opacity-95"
-                >
-                  <span>Preview Updates</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <span className="text-xs text-slate-500 tabular-nums">
+                Showing{' '}
+                <strong className="text-slate-800">
+                  {resultFilter === 'invalid'
+                    ? session.plan.invalid_records.length
+                    : filteredMatches.length}
+                </strong>{' '}
+                row(s)
+              </span>
             </div>
 
             {resultFilter === 'invalid' ? (
-              <div className="overflow-x-auto">
+              <div className="max-h-[55vh] overflow-y-auto overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase text-slate-500 shadow-[inset_0_-1px_0_0_#e2e8f0]">
                     <tr>
                       <th className="px-4 py-3">Row</th>
                       <th className="px-4 py-3">Product</th>
@@ -722,9 +812,9 @@ export function NewSyncPage({
                 </table>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="max-h-[55vh] overflow-y-auto overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase text-slate-500 shadow-[inset_0_-1px_0_0_#e2e8f0]">
                     <tr>
                       <th className="px-4 py-3">Incoming ↔ Catalogue Product</th>
                       <th className="px-4 py-3">Name Check</th>

@@ -169,6 +169,57 @@ export function RuleReviewModal({
                     </p>
                     {(preflightData?.noise_suggestion?.suggested_noise_words ?? []).length === 0 ? (
                       <p className="text-xs text-slate-500">No new noise words suggested.</p>
+                    ) : preflightData?.noise_suggestion?.batches &&
+                      preflightData.noise_suggestion.batches.length > 0 ? (
+                      <div className="max-h-52 overflow-y-auto pr-1 space-y-3">
+                        {preflightData.noise_suggestion.batches
+                          .filter((b) => b.suggested_noise_words.length > 0)
+                          .map((b) => (
+                            <div
+                              key={b.batch_index}
+                              className="p-2.5 rounded-lg bg-amber-50/40 border border-amber-200/80 space-y-2"
+                            >
+                              <p className="text-[11px] font-medium text-amber-900">
+                                {b.batch_index === 0
+                                  ? `Batch 1 · Most frequent words`
+                                  : `Batch ${b.batch_index + 1} · Next batch words`}
+                                {b.min_count > 0
+                                  ? ` (min count: ${b.min_count}${
+                                      b.max_count > b.min_count ? `–${b.max_count}` : ''
+                                    })`
+                                  : ''}
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {b.suggested_noise_words.map((w) => {
+                                  const checked = selectedNoise.includes(w);
+                                  return (
+                                    <label
+                                      key={w}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border cursor-pointer ${
+                                        checked
+                                          ? 'bg-amber-100 text-amber-950 border-amber-400 font-semibold'
+                                          : 'bg-slate-50 text-slate-400 border-slate-200 line-through'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) =>
+                                          setSelectedNoise(
+                                            e.target.checked
+                                              ? [...selectedNoise, w]
+                                              : selectedNoise.filter((x) => x !== w),
+                                          )
+                                        }
+                                      />
+                                      <span>{w}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {(preflightData?.noise_suggestion?.suggested_noise_words ?? []).map((w) => {
@@ -216,8 +267,8 @@ export function RuleReviewModal({
                 </div>
 
                 <div className="p-4 space-y-4">
-                  {/* Live Merged Preview by Group */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Live Merged Preview by Group (scrollable) */}
+                  <div className="max-h-56 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-3">
                     {allGroupKeys.map((gKey) => {
                       const isNewGroup = !existingGroupKeys.includes(gKey);
                       const savedMembers = currentRules?.compatible_category_groups[gKey] ?? [];
@@ -264,11 +315,11 @@ export function RuleReviewModal({
                     })}
                   </div>
 
-                  {/* Editable Assignments Table for AI-Mapped Categories */}
+                  {/* Editable Assignments Table for AI-Mapped Categories (scrollable) */}
                   {Object.keys(catMappings).length > 0 && (
-                    <div className="border border-slate-300 rounded-xl overflow-hidden">
+                    <div className="border border-slate-300 rounded-xl max-h-56 overflow-y-auto">
                       <table className="w-full text-xs text-left">
-                        <thead className="bg-slate-100 text-slate-700 border-b border-slate-300">
+                        <thead className="sticky top-0 z-10 bg-slate-100 text-slate-700 border-b border-slate-300">
                           <tr>
                             <th className="px-3 py-2">Include</th>
                             <th className="px-3 py-2">New Category</th>

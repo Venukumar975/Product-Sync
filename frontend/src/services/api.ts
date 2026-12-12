@@ -46,6 +46,7 @@ export const api = {
     ai_auto_approve_threshold: number;
     size_tolerance_ratio: number;
     ambiguity_margin: number;
+    noise_min_frequency?: number;
     stock_unit_convention: 'pack_count' | 'base_unit';
   }) =>
     request<AppSettingsResponse>('/api/settings', {

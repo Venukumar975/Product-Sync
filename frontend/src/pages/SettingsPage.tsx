@@ -49,6 +49,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
         ai_auto_approve_threshold: settings.ai_auto_approve_threshold,
         size_tolerance_ratio: settings.size_tolerance_ratio,
         ambiguity_margin: settings.ambiguity_margin,
+        noise_min_frequency: settings.noise_min_frequency,
         stock_unit_convention: settings.stock_unit_convention,
       });
       setSettings(updated);
@@ -117,14 +118,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
   }
 
   return (
-    <div className="space-y-5 w-full max-w-6xl">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Configure your Gemini API engine and matching thresholds.
-        </p>
-      </div>
-
+    <div className="space-y-4 w-full max-w-6xl">
       {/* Section Switcher Tabs */}
       <div
         role="tablist"
@@ -326,6 +320,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
                   ai_auto_approve_threshold: 0.90,
                   size_tolerance_ratio: 0.10,
                   ambiguity_margin: 0.03,
+                  noise_min_frequency: 3,
                   stock_unit_convention: 'pack_count',
                 })
               }
@@ -335,120 +330,160 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
             </button>
           </div>
 
-          <div className="p-6 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">Auto-Match Name Threshold</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={settings.auto_match_threshold}
-                  onChange={(e) =>
-                    setSettings({ ...settings, auto_match_threshold: Number(e.target.value) })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Default 0.88. Scores at or above this auto-match (if safety gates pass).
-                </span>
-              </label>
+          <div className="p-6 space-y-6">
+            {/* Group 1: Name Matching */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                1. Name Matching Thresholds
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Auto-Match Threshold</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={settings.auto_match_threshold}
+                    onChange={(e) =>
+                      setSettings({ ...settings, auto_match_threshold: Number(e.target.value) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 0.88. Scores at or above this auto-match (if safety gates pass).
+                  </span>
+                </label>
 
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">Manual Review Name Threshold</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={settings.review_threshold}
-                  onChange={(e) =>
-                    setSettings({ ...settings, review_threshold: Number(e.target.value) })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Default 0.65. Scores below this are ignored; 0.65 to Auto-Match go to Manual Review.
-                </span>
-              </label>
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Manual Review Threshold</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={settings.review_threshold}
+                    onChange={(e) =>
+                      setSettings({ ...settings, review_threshold: Number(e.target.value) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 0.65. Scores below this are ignored; 0.65–Auto go to Manual Review.
+                  </span>
+                </label>
 
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">AI Auto-Approve Confidence</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  value={settings.ai_auto_approve_threshold}
-                  onChange={(e) =>
-                    setSettings({ ...settings, ai_auto_approve_threshold: Number(e.target.value) })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Default 0.90. AI suggestions below this always route to Manual Review.
-                </span>
-              </label>
-
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">Ambiguity Tie Margin</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="0.25"
-                  value={settings.ambiguity_margin}
-                  onChange={(e) =>
-                    setSettings({ ...settings, ambiguity_margin: Number(e.target.value) })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Default 0.03. If 2+ candidates score within this margin, route to Manual Review.
-                </span>
-              </label>
-
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">Pack Size Tolerance Ratio</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="0.5"
-                  value={settings.size_tolerance_ratio}
-                  onChange={(e) =>
-                    setSettings({ ...settings, size_tolerance_ratio: Number(e.target.value) })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Default 0.10 (±10%). Set to 0 for strict exact pack-size equality.
-                </span>
-              </label>
-
-              <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
-                <span className="font-semibold text-slate-800">Stock Unit Convention</span>
-                <select
-                  value={settings.stock_unit_convention}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      stock_unit_convention: e.target.value as 'pack_count' | 'base_unit',
-                    })
-                  }
-                  className="mt-1.5 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  <option value="pack_count">Pack Count (Count of Pack — recommended)</option>
-                  <option value="base_unit">Base Unit (Delivered Quantity)</option>
-                </select>
-                <span className="mt-1.5 block text-[11px] text-slate-600">
-                  Determines whether stock increments by pack count or delivered weight/units.
-                </span>
-              </label>
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Ambiguity Tie Margin</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="0.25"
+                    value={settings.ambiguity_margin}
+                    onChange={(e) =>
+                      setSettings({ ...settings, ambiguity_margin: Number(e.target.value) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 0.03. If 2+ candidates score within this margin, route to Manual Review.
+                  </span>
+                </label>
+              </div>
             </div>
 
-            <div className="flex justify-end">
+            {/* Group 2: Variant & Stock Rules */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                2. Variant &amp; Stock Rules
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Pack Size Tolerance Ratio</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="0.5"
+                    value={settings.size_tolerance_ratio}
+                    onChange={(e) =>
+                      setSettings({ ...settings, size_tolerance_ratio: Number(e.target.value) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 0.10 (±10%). Set to 0 for strict exact pack-size equality.
+                  </span>
+                </label>
+
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Stock Unit Convention</span>
+                  <select
+                    value={settings.stock_unit_convention}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        stock_unit_convention: e.target.value as 'pack_count' | 'base_unit',
+                      })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="pack_count">Pack Count (Count of Pack — recommended)</option>
+                    <option value="base_unit">Base Unit (Delivered Quantity)</option>
+                  </select>
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Determines whether stock increments by pack count or delivered weight/units.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Group 3: AI & Pre-Flight Thresholds */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                3. AI &amp; Pre-Flight Thresholds
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">AI Auto-Approve Confidence</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={settings.ai_auto_approve_threshold}
+                    onChange={(e) =>
+                      setSettings({ ...settings, ai_auto_approve_threshold: Number(e.target.value) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 0.90. AI suggestions below this always route to Manual Review.
+                  </span>
+                </label>
+
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">Noise Word Min Frequency</span>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="50"
+                    value={settings.noise_min_frequency}
+                    onChange={(e) =>
+                      setSettings({ ...settings, noise_min_frequency: Math.max(1, Number(e.target.value)) })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 3. Words must appear in at least this many products to be sent to Pre-Flight AI.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 disabled={saving}

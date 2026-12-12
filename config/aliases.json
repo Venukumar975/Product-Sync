@@ -1,37 +1,52 @@
 {
   "noise_words": [
+    "all",
     "and",
+    "based",
+    "by",
+    "certified",
+    "combo",
+    "copy",
+    "delicious",
+    "delivery",
     "dried",
+    "everyday",
+    "farm",
+    "for",
     "fresh",
     "from",
+    "golden",
+    "good",
+    "grown",
+    "handmade",
     "homemade",
+    "house",
+    "in",
+    "lightly",
     "made",
+    "method",
+    "multi",
+    "native",
     "natural",
+    "naturally",
     "organic",
+    "regular",
+    "residue",
+    "royal",
+    "seasonal",
+    "single",
+    "size",
+    "sudh",
+    "to",
     "traditional",
-    "traditionally"
+    "traditionally",
+    "varieties",
+    "vedic",
+    "with",
+    "zero"
   ],
   "strip_symbols": [],
-  "product_aliases": {
-    "drumstick": [
-      "moringa pods"
-    ],
-    "elephant foot yam": [
-      "suran jimikand"
-    ],
-    "sapota": [
-      "chikoo"
-    ],
-    "raw banana": [
-      "kachcha kela"
-    ],
-    "ragi flour": [
-      "finger millet flour"
-    ],
-    "toor daal unpolished": [
-      "pigeon pea lentils unpolished"
-    ]
-  },
+  "product_aliases": {},
   "unit_aliases": {
     "gm": [
       "g",
