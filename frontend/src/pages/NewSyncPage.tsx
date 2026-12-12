@@ -854,6 +854,11 @@ export function NewSyncPage({
                                 <span className="text-slate-400 italic">No catalogue match</span>
                               )}
                             </div>
+                            {session.ai_batch_summary && m.review_status === 'unmatched' && m.reason && (
+                              <p className="mt-1 text-[11px] text-slate-600 leading-snug max-w-xs">
+                                <span className="font-medium text-blue-800">AI note:</span> {m.reason}
+                              </p>
+                            )}
                           </td>
 
                           <td className="px-4 py-3 text-xs whitespace-nowrap">

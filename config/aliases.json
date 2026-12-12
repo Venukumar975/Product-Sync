@@ -1,42 +1,66 @@
 {
   "noise_words": [
+    "acacia",
     "all",
     "and",
     "based",
+    "basket",
+    "bilona",
+    "bird",
     "by",
     "certified",
+    "coir",
+    "cold",
     "combo",
+    "container",
     "copy",
+    "deep",
     "delicious",
     "delivery",
     "dried",
+    "dry",
     "everyday",
     "farm",
+    "flame",
     "for",
     "fresh",
     "from",
-    "golden",
+    "gluten",
     "good",
     "grown",
     "handmade",
+    "high",
     "homemade",
     "house",
     "in",
+    "ingredients",
+    "june",
+    "kabuli",
+    "kudarat",
     "lightly",
+    "low",
     "made",
     "method",
-    "multi",
-    "native",
     "natural",
     "naturally",
+    "nest",
     "organic",
+    "raw",
     "regular",
     "residue",
+    "rnr",
     "royal",
+    "salem",
     "seasonal",
+    "seedless",
+    "shell",
     "single",
     "size",
+    "skin",
+    "stainless",
+    "steel",
     "sudh",
+    "sugarcane",
     "to",
     "traditional",
     "traditionally",
@@ -135,35 +159,31 @@
   "compatible_category_groups": {
     "dairy_products": [
       "a2 milk",
-      "dairy products",
-      "farm dairy"
+      "dairy products"
     ],
     "festival_special": [
       "chhath puja",
       "festival special",
       "puja (prayer) samagri"
     ],
+    "miscellaneous_essentials": [
+      "for eco-system",
+      "personal care",
+      "tvarit (त्वरित)-express 44 mins delivery"
+    ],
     "fresh_produce": [
-      "exotic salads",
       "fresh baskets",
-      "fresh greens",
+      "fruits",
+      "leafy vegetables",
       "mangoes",
-      "orchard fruits",
+      "salads",
       "vegetables",
       "veggies & fruits"
-    ],
-    "miscellaneous": [
-      "for eco-system",
-      "tvarit (त्वरित)-express 44 mins delivery"
     ],
     "groceries": [
       "groceries",
       "ready to cook",
-      "ready to eat",
-      "staple grains & flours"
-    ],
-    "personal_care": [
-      "personal care"
+      "ready to eat"
     ]
   }
 }
