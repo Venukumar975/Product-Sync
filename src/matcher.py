@@ -465,10 +465,11 @@ class ProductMatcher:
                 )
             return
 
+        cand_limit = max(40, min(200, 600 // max(3, min(10, self.settings.matching.ai_batch_size))))
         ai_requests: list[AIMatchRequestItem] = []
         send_to_ai: list[tuple[int, FarmerExtractRow, list[CandidateAlternative]]] = []
         for idx, f_row, incomp in unresolved:
-            pool = self._build_ai_candidate_pool(f_row)
+            pool = self._build_ai_candidate_pool(f_row, limit=cand_limit)
             if not pool:
                 # Zero category+variant compatible rows exist -> skip AI ($0 cost)
                 reason = (
@@ -550,8 +551,6 @@ class ProductMatcher:
 
             if not suggestion.suggested_match or not suggestion.candidate_id:
                 reason = suggestion.reason or "AI found no matching catalogue product."
-                if incomp:
-                    reason = f"{reason} (Rejected variant note: {incomp[0].compatibility_note})"
                 results[idx] = MatchResult(
                     farmer_row=f_row,
                     source_product=f_row.product_name,

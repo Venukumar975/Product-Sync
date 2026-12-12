@@ -50,6 +50,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
         size_tolerance_ratio: settings.size_tolerance_ratio,
         ambiguity_margin: settings.ambiguity_margin,
         noise_min_frequency: settings.noise_min_frequency,
+        ai_batch_size: settings.ai_batch_size,
         stock_unit_convention: settings.stock_unit_convention,
       });
       setSettings(updated);
@@ -321,6 +322,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
                   size_tolerance_ratio: 0.10,
                   ambiguity_margin: 0.03,
                   noise_min_frequency: 3,
+                  ai_batch_size: 5,
                   stock_unit_convention: 'pack_count',
                 })
               }
@@ -444,7 +446,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 3. AI &amp; Pre-Flight Thresholds
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
                   <span className="font-semibold text-slate-800">AI Auto-Approve Confidence</span>
                   <input
@@ -464,6 +466,27 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
                 </label>
 
                 <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
+                  <span className="font-semibold text-slate-800">AI Batch Size (3–10)</span>
+                  <input
+                    type="number"
+                    step="1"
+                    min="3"
+                    max="10"
+                    value={settings.ai_batch_size}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        ai_batch_size: Math.max(3, Math.min(10, Number(e.target.value) || 5)),
+                      })
+                    }
+                    className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                  <span className="mt-1.5 block text-[11px] text-slate-600">
+                    Default 5. Sends ~{Math.floor(600 / Math.max(3, Math.min(10, settings.ai_batch_size || 5)))} candidates/row (~30k token cap).
+                  </span>
+                </label>
+
+                <label className="block text-sm p-3.5 rounded-xl bg-slate-50 border border-slate-300">
                   <span className="font-semibold text-slate-800">Noise Word Min Frequency</span>
                   <input
                     type="number"
@@ -477,7 +500,7 @@ export function SettingsPage({ onAiStatusChange }: SettingsPageProps) {
                     className="mt-1.5 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
                   />
                   <span className="mt-1.5 block text-[11px] text-slate-600">
-                    Default 3. Words must appear in at least this many products to be sent to Pre-Flight AI.
+                    Default 3. Words must appear in at least this many products for Pre-Flight AI.
                   </span>
                 </label>
               </div>

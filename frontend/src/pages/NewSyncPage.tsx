@@ -834,7 +834,7 @@ export function NewSyncPage({
 
                       return (
                         <tr key={m.farmer_row.excel_row} className="hover:bg-slate-50 align-top">
-                          <td className="px-4 py-3 min-w-[240px]">
+                          <td className="px-4 py-3 min-w-[290px] max-w-md">
                             <div className="font-medium text-slate-900">{m.source_product}</div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               {m.farmer_row.pack_size} {m.farmer_row.unit} · {m.farmer_row.product_category || 'No category'}
@@ -855,7 +855,7 @@ export function NewSyncPage({
                               )}
                             </div>
                             {session.ai_batch_summary && m.review_status === 'unmatched' && m.reason && (
-                              <p className="mt-1 text-[11px] text-slate-600 leading-snug max-w-xs">
+                              <p className="mt-1 text-[11px] text-slate-600 leading-snug">
                                 <span className="font-medium text-blue-800">AI note:</span> {m.reason}
                               </p>
                             )}

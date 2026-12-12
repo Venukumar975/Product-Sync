@@ -137,12 +137,19 @@ def _build_prompt(items: list[AIMatchRequestItem]) -> str:
         "For each incoming product, select the best matching candidate from its candidate list ONLY "
         "if they refer to the same product (including Indian/English synonyms like Raw Banana = Kachcha Kela, "
         "Lady Finger = Bhindi, Green Capsicum = Green Bell Pepper) AND are compatible in unit/package size/category.\n"
-        "If no candidate is a valid match, set suggested_match=null, candidate_id=null, confidence=0.0, requires_review=false.\n"
+        "If no candidate is a valid match, set suggested_match=null, candidate_id=null, confidence=0.0, requires_review=false, "
+        "and write a natural, human-like 1-sentence explanation for the operator (avoid robotic templates like 'No candidate matches...'). "
+        "Mention that you checked the compatible candidate pool (including regional/Hindi aliases) and explain specifically why it didn't match "
+        "(e.g. \"Checked all compatible 1 Piece vegetable items in the catalogue, and couldn't find Cauliflower or Gobi even as an alias — likely a new product.\" "
+        "or \"Couldn't find a 250 gm pack of Rose Apple among the compatible fruit items in your catalogue.\").\n"
         "If uncertain, set requires_review=true.\n"
         "Return JSON matching: {\"suggestions\": [{\"source_product\": str, \"suggested_match\": str|null, "
         "\"candidate_id\": str|null, \"confidence\": float, \"reason\": str, \"requires_review\": bool}]}.\n\n"
         f"Items:\n{json.dumps(payload, ensure_ascii=False)}"
     )
+
+
+_FIXED_RETRY_DELAYS = (2.0, 4.0)
 
 
 def _post_with_retries(
@@ -154,37 +161,40 @@ def _post_with_retries(
     max_retries: int,
     base_backoff: float,
 ) -> httpx.Response:
-    """Execute an HTTP POST with exponential backoff on transient failures."""
+    """Execute an HTTP POST with up to 2 short retries (2s, 4s) before failing over."""
     last_exc: Exception | None = None
-    for attempt in range(max_retries + 1):
+    capped_retries = min(max_retries, len(_FIXED_RETRY_DELAYS))
+    for attempt in range(capped_retries + 1):
         try:
             response = client.post(url, headers=headers, json=json_body)
             if response.status_code in _RETRYABLE_STATUS_CODES:
-                if attempt < max_retries:
-                    delay = base_backoff * (2**attempt)
+                if attempt < capped_retries:
+                    delay = _FIXED_RETRY_DELAYS[attempt] if base_backoff > 0 else 0.0
                     logger.warning(
                         "AI API returned status %s; retrying in %.1fs (attempt %d/%d).",
                         response.status_code,
                         delay,
                         attempt + 1,
-                        max_retries,
+                        capped_retries,
                     )
-                    time.sleep(delay)
+                    if delay > 0:
+                        time.sleep(delay)
                     continue
             response.raise_for_status()
             return response
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             last_exc = exc
-            if attempt < max_retries:
-                delay = base_backoff * (2**attempt)
+            if attempt < capped_retries:
+                delay = _FIXED_RETRY_DELAYS[attempt] if base_backoff > 0 else 0.0
                 logger.warning(
                     "AI API request error (%s); retrying in %.1fs (attempt %d/%d).",
                     type(exc).__name__,
                     delay,
                     attempt + 1,
-                    max_retries,
+                    capped_retries,
                 )
-                time.sleep(delay)
+                if delay > 0:
+                    time.sleep(delay)
                 continue
             raise
     assert last_exc is not None
@@ -202,7 +212,7 @@ class OpenAICompatibleAIMatcher(AIMatcherProvider):
         timeout_seconds: float = 20.0,
         max_retries: int = 2,
         base_backoff: float = 1.0,
-        batch_size: int = 10,
+        batch_size: int = 5,
         http_client: httpx.Client | None = None,
     ) -> None:
         self._api_key = api_key
@@ -268,7 +278,7 @@ class GeminiAIMatcher(AIMatcherProvider):
         timeout_seconds: float = 20.0,
         max_retries: int = 2,
         base_backoff: float = 1.0,
-        batch_size: int = 10,
+        batch_size: int = 5,
         http_client: httpx.Client | None = None,
         cache_path: Any = DEFAULT_CACHE_PATH,
     ) -> None:
@@ -318,8 +328,12 @@ class GeminiAIMatcher(AIMatcherProvider):
                 for b_idx, chunk in enumerate(chunk_list)
             ]
 
-            model_ptr = 0
-            for b_idx, batch in enumerate(chunk_list):
+            def _execute_batch(
+                b_idx: int,
+                batch: list[AIMatchRequestItem],
+                start_ptr: int,
+                shared_client: httpx.Client | None,
+            ) -> tuple[int, list[AISuggestion], str | None, int, int]:
                 body = {
                     "contents": [{"parts": [{"text": _build_prompt(batch)}]}],
                     "generationConfig": {
@@ -331,55 +345,94 @@ class GeminiAIMatcher(AIMatcherProvider):
                     "x-goog-api-key": self._api_key,
                     "Content-Type": "application/json",
                 }
-
-                # Try starting from the current healthy model pointer
-                while model_ptr < len(model_queue):
-                    model_name = model_queue[model_ptr]
-                    batches_meta[b_idx].attempts += 1
-                    api_calls += 1
-                    url = (
-                        f"https://generativelanguage.googleapis.com/v1beta/models/"
-                        f"{model_name}:generateContent"
-                    )
-                    try:
-                        resp = _post_with_retries(
-                            client,
-                            url,
-                            headers=headers,
-                            json_body=body,
-                            max_retries=self._max_retries,
-                            base_backoff=self._base_backoff,
+                ordered = (
+                    model_queue[start_ptr:] + model_queue[:start_ptr]
+                    if shared_client is None
+                    else model_queue[start_ptr:]
+                )
+                worker_own = shared_client is None
+                worker_client = shared_client or httpx.Client(timeout=self._timeout)
+                local_calls = 0
+                local_attempts = 0
+                try:
+                    for offset, model_name in enumerate(ordered):
+                        local_attempts += 1
+                        local_calls += 1
+                        url = (
+                            f"https://generativelanguage.googleapis.com/v1beta/models/"
+                            f"{model_name}:generateContent"
                         )
-                        raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                        envelope = _BatchSuggestionEnvelope.model_validate_json(raw_text)
-                        for suggestion in envelope.suggestions:
-                            results[suggestion.source_product] = suggestion
-                        batches_meta[b_idx].status = "success"
-                        batches_meta[b_idx].model_used = model_name
-                        break
-                    except httpx.HTTPStatusError as exc:
-                        status = exc.response.status_code
-                        if status in (404, 410):
-                            flush_dead_model(self._api_key, model_name, self._cache_path)
-                        logger.warning(
-                            "Batch %d: Gemini model '%s' failed with HTTP %s; advancing failover pointer.",
-                            b_idx,
-                            model_name,
-                            status,
-                        )
-                        model_ptr += 1
-                    except Exception as exc:
-                        logger.warning(
-                            "Batch %d: Gemini model '%s' failed (%s); advancing failover pointer.",
-                            b_idx,
-                            model_name,
-                            type(exc).__name__,
-                        )
-                        model_ptr += 1
-
-                if batches_meta[b_idx].status == "pending":
-                    # Reset pointer once for any subsequent pending batch if needed, or keep exhausted
+                        try:
+                            resp = _post_with_retries(
+                                worker_client,
+                                url,
+                                headers=headers,
+                                json_body=body,
+                                max_retries=self._max_retries,
+                                base_backoff=self._base_backoff,
+                            )
+                            raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            envelope = _BatchSuggestionEnvelope.model_validate_json(raw_text)
+                            return b_idx, envelope.suggestions, model_name, local_calls, local_attempts
+                        except httpx.HTTPStatusError as exc:
+                            status = exc.response.status_code
+                            if status in (404, 410):
+                                flush_dead_model(self._api_key, model_name, self._cache_path)
+                            logger.warning(
+                                "Batch %d: Gemini model '%s' failed with HTTP %s; failing over.",
+                                b_idx,
+                                model_name,
+                                status,
+                            )
+                            if shared_client is not None:
+                                start_ptr += 1
+                        except Exception as exc:
+                            logger.warning(
+                                "Batch %d: Gemini model '%s' failed (%s); failing over.",
+                                b_idx,
+                                model_name,
+                                type(exc).__name__,
+                            )
+                            if shared_client is not None:
+                                start_ptr += 1
                     logger.error("Batch %d remained pending after exhausting failover queue.", b_idx)
+                    return b_idx, [], None, local_calls, local_attempts
+                finally:
+                    if worker_own:
+                        worker_client.close()
+
+            if len(chunk_list) > 1 and self._client is None:
+                max_workers = min(len(chunk_list), max(len(model_queue), 2), 4)
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futures = [
+                        pool.submit(_execute_batch, b_idx, batch, b_idx % len(model_queue), None)
+                        for b_idx, batch in enumerate(chunk_list)
+                    ]
+                    for fut in as_completed(futures):
+                        b_idx, suggs, used_model, b_calls, b_attempts = fut.result()
+                        api_calls += b_calls
+                        batches_meta[b_idx].attempts = b_attempts
+                        if used_model:
+                            batches_meta[b_idx].status = "success"
+                            batches_meta[b_idx].model_used = used_model
+                            for s in suggs:
+                                results[s.source_product] = s
+            else:
+                model_ptr = 0
+                for b_idx, batch in enumerate(chunk_list):
+                    _, suggs, used_model, b_calls, b_attempts = _execute_batch(
+                        b_idx, batch, model_ptr, client
+                    )
+                    api_calls += b_calls
+                    batches_meta[b_idx].attempts = b_attempts
+                    if used_model:
+                        batches_meta[b_idx].status = "success"
+                        batches_meta[b_idx].model_used = used_model
+                        model_ptr = model_queue.index(used_model)
+                        for s in suggs:
+                            results[s.source_product] = s
+                    else:
+                        model_ptr = len(model_queue)
 
             succeeded = sum(1 for b in batches_meta if b.status == "success")
             self.last_run_summary = AIMatchRunSummary(
@@ -651,7 +704,7 @@ def parse_ai_response_safely(raw_json: str) -> list[AISuggestion]:
         raise
 
 
-def create_ai_matcher_from_env() -> AIMatcherProvider:
+def create_ai_matcher_from_env(batch_size: int = 5) -> AIMatcherProvider:
     """Instantiate the configured AI provider from environment variables."""
     provider = os.getenv("AI_PROVIDER", "openai").strip().lower()
     if provider == "gemini":
@@ -659,10 +712,10 @@ def create_ai_matcher_from_env() -> AIMatcherProvider:
         if not key:
             return DisabledAIMatcher()
         model = os.getenv("AI_MODEL", "auto").strip()
-        return GeminiAIMatcher(api_key=key, model=model)
+        return GeminiAIMatcher(api_key=key, model=model, batch_size=batch_size)
 
     key = os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
         return DisabledAIMatcher()
     model = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
-    return OpenAICompatibleAIMatcher(api_key=key, model=model)
+    return OpenAICompatibleAIMatcher(api_key=key, model=model, batch_size=batch_size)

@@ -177,6 +177,7 @@ class SettingsUpdateRequest(BaseModel):
     size_tolerance_ratio: float = Field(default=0.10, ge=0.0, le=0.5)
     ambiguity_margin: float = Field(default=0.03, ge=0.0, le=0.25)
     noise_min_frequency: int = Field(default=3, ge=1, le=50)
+    ai_batch_size: int = Field(default=5, ge=3, le=10)
     stock_unit_convention: Literal["pack_count", "base_unit"]
 
 
@@ -316,6 +317,7 @@ def get_settings() -> dict[str, Any]:
         "size_tolerance_ratio": _RUNTIME_SETTINGS.matching.size_tolerance_ratio,
         "ambiguity_margin": _RUNTIME_SETTINGS.matching.ambiguity_margin,
         "noise_min_frequency": _RUNTIME_SETTINGS.matching.noise_min_frequency,
+        "ai_batch_size": _RUNTIME_SETTINGS.matching.ai_batch_size,
         "stock_unit_convention": _RUNTIME_SETTINGS.stock_unit_convention,
         "ai_provider": os.getenv("AI_PROVIDER", "gemini"),
         "ai_model": active_model or os.getenv("AI_MODEL", "auto"),
@@ -376,6 +378,7 @@ def update_settings(payload: SettingsUpdateRequest) -> dict[str, Any]:
         size_tolerance_ratio=payload.size_tolerance_ratio,
         ambiguity_margin=payload.ambiguity_margin,
         noise_min_frequency=payload.noise_min_frequency,
+        ai_batch_size=payload.ai_batch_size,
     )
     _RUNTIME_SETTINGS.stock_unit_convention = payload.stock_unit_convention
     return get_settings()
@@ -523,7 +526,11 @@ def run_matching(session_id: str, req: RunMatchingRequest) -> SyncSessionState:
     stages[2].status = "completed"
     stages[2].detail = "RapidFuzz + hard pack/unit/category constraints applied."
 
-    ai_provider = create_ai_matcher_from_env() if req.use_ai else DisabledAIMatcher()
+    ai_provider = (
+        create_ai_matcher_from_env(batch_size=cfg.matching.ai_batch_size)
+        if req.use_ai
+        else DisabledAIMatcher()
+    )
     aliases_cfg = load_aliases_config(_ALIASES_PATH)
     matcher = ProductMatcher(
         cat_load.valid_records,

@@ -95,6 +95,7 @@ class MatchingSettings(BaseModel):
     size_tolerance_ratio: float = Field(default=0.10, ge=0.0, le=0.5)
     ambiguity_margin: float = Field(default=0.03, ge=0.0, le=0.25)
     noise_min_frequency: int = Field(default=3, ge=1, le=50)
+    ai_batch_size: int = Field(default=5, ge=3, le=10)
 
 
 class AppSettings(BaseModel):

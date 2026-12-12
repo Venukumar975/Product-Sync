@@ -47,6 +47,7 @@ export const api = {
     size_tolerance_ratio: number;
     ambiguity_margin: number;
     noise_min_frequency?: number;
+    ai_batch_size?: number;
     stock_unit_convention: 'pack_count' | 'base_unit';
   }) =>
     request<AppSettingsResponse>('/api/settings', {

@@ -10,12 +10,10 @@
     "by",
     "certified",
     "coir",
-    "cold",
     "combo",
     "container",
     "copy",
     "deep",
-    "delicious",
     "delivery",
     "dried",
     "dry",
@@ -31,16 +29,14 @@
     "handmade",
     "high",
     "homemade",
-    "house",
     "in",
     "ingredients",
     "june",
-    "kabuli",
-    "kudarat",
     "lightly",
     "low",
     "made",
     "method",
+    "native",
     "natural",
     "naturally",
     "nest",
@@ -48,18 +44,14 @@
     "raw",
     "regular",
     "residue",
-    "rnr",
     "royal",
-    "salem",
     "seasonal",
     "seedless",
     "shell",
-    "single",
     "size",
     "skin",
     "stainless",
     "steel",
-    "sudh",
     "sugarcane",
     "to",
     "traditional",
@@ -70,7 +62,26 @@
     "zero"
   ],
   "strip_symbols": [],
-  "product_aliases": {},
+  "product_aliases": {
+    "drumstick": [
+      "moringa pods"
+    ],
+    "elephant foot yam": [
+      "suran jimikand"
+    ],
+    "sapota": [
+      "chikoo"
+    ],
+    "banana": [
+      "kachcha kela"
+    ],
+    "ragi flour": [
+      "finger millet flour"
+    ],
+    "toor daal unpolished": [
+      "pigeon pea lentils unpolished"
+    ]
+  },
   "unit_aliases": {
     "gm": [
       "g",
@@ -159,31 +170,35 @@
   "compatible_category_groups": {
     "dairy_products": [
       "a2 milk",
-      "dairy products"
+      "dairy products",
+      "farm dairy"
     ],
-    "festival_special": [
+    "festive_essentials": [
       "chhath puja",
       "festival special",
       "puja (prayer) samagri"
     ],
-    "miscellaneous_essentials": [
-      "for eco-system",
-      "personal care",
-      "tvarit (त्वरित)-express 44 mins delivery"
-    ],
-    "fresh_produce": [
+    "fruits_and_vegetables": [
+      "exotic salads",
       "fresh baskets",
-      "fruits",
-      "leafy vegetables",
+      "fresh greens",
       "mangoes",
-      "salads",
+      "orchard fruits",
       "vegetables",
       "veggies & fruits"
     ],
-    "groceries": [
+    "eco_friendly_products": [
+      "for eco-system"
+    ],
+    "general_groceries": [
       "groceries",
       "ready to cook",
-      "ready to eat"
+      "ready to eat",
+      "staple grains & flours",
+      "tvarit (त्वरित)-express 44 mins delivery"
+    ],
+    "personal_care": [
+      "personal care"
     ]
   }
 }
